@@ -21,29 +21,6 @@ export const SEEK_LEAD_MAX_SECONDS = 10;
 /** This many seeks in a row without getting back in step means this file is too much for it. */
 export const SEEK_MISSES_TO_STRUGGLE = 2;
 
-interface Limits {
-	seekAbove: number;
-	adjustFrom: number;
-	adjustUntil: number;
-}
-
-const STREAM_LIMITS: Limits = {
-	seekAbove: SEEK_ABOVE_SECONDS,
-	adjustFrom: ADJUST_FROM_SECONDS,
-	adjustUntil: ADJUST_UNTIL_SECONDS,
-};
-/**
- * A movie on the device never runs dry, so it doesn't fall behind by itself. What looks like a gap is
- * mostly a message that took long on a bad line, and jumping for that is what people see as lag. So
- * it is only eased back, and jumped when the gap is one that easing would take a minute for.
- */
-export const DEVICE_LIMITS: Limits = { seekAbove: 3, adjustFrom: 0.2, adjustUntil: 0.04 };
-/** A paused movie that is on the device is put on the very frame the room stopped at. */
-export const DEVICE_PAUSED_OFF_SECONDS = 0.05;
-/** One jump per pause. A player that can't land on the exact spot is as close as it gets. */
-export const DEVICE_PAUSED_TRIES = 1;
-export const DEVICE_PAUSED_INTERVAL_MS = 400;
-
 export interface DriftInput {
 	/** Where the room is minus where this player is. Positive means this player is behind. */
 	drift: number;
@@ -57,8 +34,6 @@ export interface DriftInput {
 	settled: boolean;
 	/** The player is actually playing right now, not paused, seeking or buffering. */
 	canAdjustRate: boolean;
-	/** The movie comes from a file on the device. */
-	onDevice?: boolean;
 	/** The current time in milliseconds. */
 	now: number;
 }
@@ -72,10 +47,6 @@ export interface DriftStep {
 	lead: number;
 	/** Seeking isn't bringing this player back, however it is aimed. */
 	struggling: boolean;
-}
-
-function limitsFor({ onDevice }: DriftInput): Limits {
-	return onDevice ? DEVICE_LIMITS : STREAM_LIMITS;
 }
 
 /**
@@ -98,11 +69,8 @@ export class DriftCorrector {
 	private landingSeconds = 0;
 	/** Seeks in a row that didn't bring the player back. */
 	private misses = 0;
-	/** Jumps made to reach the spot a paused room is on. */
-	private pausedTries = 0;
 
 	reset(): void {
-		this.pausedTries = 0;
 		this.direction = 0;
 		this.lastSeekAt = Number.NEGATIVE_INFINITY;
 		this.landing = false;
@@ -118,12 +86,7 @@ export class DriftCorrector {
 			this.direction = 0;
 			return hold;
 		}
-		if (input.onDevice && !input.roomPlaying) {
-			this.direction = 0;
-			return { ...hold, seek: this.shouldAlignPaused(input) };
-		}
-		this.pausedTries = 0;
-		if (Math.abs(drift) > limitsFor(input).seekAbove) {
+		if (Math.abs(drift) > SEEK_ABOVE_SECONDS) {
 			this.direction = 0;
 			if (!this.shouldSeek(input)) {
 				return hold;
@@ -139,30 +102,12 @@ export class DriftCorrector {
 			this.direction = 0;
 			return hold;
 		}
-		this.updateDirection(drift, limitsFor(input));
+		this.updateDirection(drift);
 		return { ...hold, rate: roomSpeed * (1 + this.direction * ADJUST_RATE) };
 	}
 
-	private shouldAlignPaused({ drift, now }: DriftInput): boolean {
-		if (Math.abs(drift) <= DEVICE_PAUSED_OFF_SECONDS) {
-			this.pausedTries = 0;
-			return false;
-		}
-		if (this.pausedTries > 0 && now - this.lastSeekAt < DEVICE_PAUSED_INTERVAL_MS) {
-			return false;
-		}
-		if (this.pausedTries >= DEVICE_PAUSED_TRIES) {
-			return false;
-		}
-		this.pausedTries += 1;
-		this.lastSeekAt = now;
-		this.landing = false;
-		return true;
-	}
-
-	private noteLanding(input: DriftInput): void {
-		const { settled, drift, now } = input;
-		const inStep = Math.abs(drift) <= limitsFor(input).seekAbove;
+	private noteLanding({ settled, drift, now }: DriftInput): void {
+		const inStep = Math.abs(drift) <= SEEK_ABOVE_SECONDS;
 		if (settled && this.landing) {
 			this.landing = false;
 			this.learnLandingTime(now);
@@ -204,13 +149,13 @@ export class DriftCorrector {
 		return true;
 	}
 
-	private updateDirection(drift: number, { adjustFrom, adjustUntil }: Limits): void {
+	private updateDirection(drift: number): void {
 		const size = Math.abs(drift);
 		if (this.direction === 0) {
-			if (size >= adjustFrom) {
+			if (size >= ADJUST_FROM_SECONDS) {
 				this.direction = Math.sign(drift);
 			}
-		} else if (size <= adjustUntil || Math.sign(drift) !== this.direction) {
+		} else if (size <= ADJUST_UNTIL_SECONDS || Math.sign(drift) !== this.direction) {
 			this.direction = 0;
 		}
 	}

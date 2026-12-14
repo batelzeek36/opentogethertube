@@ -154,6 +154,17 @@ describe("picking a file", () => {
 		expect(device.problem.value).toEqual({ kind: "other-file" });
 	});
 
+	it("asks for the file after a reload, until it is there or the viewer would rather stream", async () => {
+		expect(device.asksFor(ROOM.url)).toBe(false);
+		await device.pick(file(686), ROOM, versions);
+		expect(device.asksFor(ROOM.url)).toBe(false);
+		resetDeviceMovie();
+		expect(device.asksFor(ROOM.url)).toBe(true);
+		expect(device.asksFor(at("Other-Movie.json"))).toBe(false);
+		device.stop();
+		expect(device.asksFor(ROOM.url)).toBe(false);
+	});
+
 	it("keeps the copy at hand when switching to the internet and back", async () => {
 		await device.pick(file(686), ROOM, versions);
 		device.stop();

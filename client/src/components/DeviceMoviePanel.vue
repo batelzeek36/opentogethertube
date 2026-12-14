@@ -52,6 +52,18 @@
 		</p>
 
 		<p
+			v-else
+			class="flex min-h-11 items-center gap-2 text-sm"
+			role="status"
+			data-cy="device-movie-streaming"
+		>
+			<Icon :icon="mdiWifi" class="size-5 shrink-0 text-muted-foreground" />
+			<span>{{
+				asksForFile ? $t("device-movie.waiting-for-file") : $t("device-movie.streaming")
+			}}</span>
+		</p>
+
+		<p
 			v-if="problemText"
 			class="text-sm text-warning"
 			role="alert"
@@ -176,6 +188,7 @@ import {
 	mdiDownload,
 	mdiFileVideoOutline,
 	mdiPlayCircleOutline,
+	mdiWifi,
 } from "@mdi/js";
 import { useI18n } from "vue-i18n";
 import { Button } from "@/components/ui/button";
@@ -240,6 +253,8 @@ async function refreshVersions() {
 }
 watch(() => room.value?.url, refreshVersions, { immediate: true });
 onUnmounted(saved.leaveRoom);
+
+const asksForFile = computed(() => !!room.value && deviceMovie.asksFor(room.value.url));
 
 const savable = computed(() =>
 	versions.value.filter(
@@ -319,6 +334,8 @@ const whereText = computed(() =>
 function choose() {
 	input.value?.click();
 }
+deviceMovie.setPicker(choose);
+onUnmounted(() => deviceMovie.setPicker(null));
 
 async function onPicked() {
 	const file = input.value?.files?.[0];

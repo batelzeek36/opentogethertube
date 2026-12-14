@@ -79,6 +79,7 @@
 						>
 							<Chat ref="chat" @link-click="setAddPreviewText" />
 						</div>
+						<ChooseFileOverlay v-if="asksForFile" />
 						<MovieOnlyButton v-show="controlsVisible" @click="enterMovieOnly" />
 						<SyncLine :state="patientState" :behind="behind" />
 						<MovieOnlyLayer
@@ -100,7 +101,9 @@
 						<div
 							class="movie-only-play pointer-events-none absolute inset-0 z-200 flex items-center justify-center"
 							data-movie-only-keep
-							v-if="mediaPlaybackBlocked || playerLocked || readyNote"
+							v-if="
+								!asksForFile && (mediaPlaybackBlocked || playerLocked || readyNote)
+							"
 						>
 							<p
 								v-if="readyNote && !playerLocked"
@@ -337,6 +340,9 @@ import ReactionOverlay from "@/components/ReactionOverlay.vue";
 import VoicePanel from "@/components/VoicePanel.vue";
 import DeviceMoviePanel from "@/components/DeviceMoviePanel.vue";
 import SyncLine from "@/components/SyncLine.vue";
+import ChooseFileOverlay from "@/components/ChooseFileOverlay.vue";
+import { useDeviceMovie } from "@/util/device-movie";
+import { noteState } from "@/util/state-log";
 import { useSavedMovie } from "@/saved-movie";
 import VoiceTalkButton from "@/components/VoiceTalkButton.vue";
 import { provideVoice } from "@/voice/session";
@@ -374,8 +380,10 @@ import { playbackToggleGate, releaseFocusedButton } from "@/util/playback-toggle
 import { Visibility } from "ott-common/models/types";
 
 const VIDEO_CONTROLS_HIDE_TIMEOUT = 3000;
-/** How soon a player that missed the start is asked to play again. */
-const START_AGAIN_MS = 2000;
+/** How long a player may take to start before the viewer is asked to tap. */
+const START_CHECK_MS = 5000;
+/** A player that stops by itself is started again, but not over and over. */
+const STOPPED_AGAIN_MS = 15_000;
 const QUEUE_TABS = ["queue", "add", "settings"] as const;
 
 type QueueTab = (typeof QUEUE_TABS)[number];
@@ -395,6 +403,7 @@ export default defineComponent({
 		VoicePanel,
 		DeviceMoviePanel,
 		SyncLine,
+		ChooseFileOverlay,
 		VoiceTalkButton,
 		AddPreview,
 		UserList,
@@ -687,18 +696,41 @@ export default defineComponent({
 			}
 		}
 
-		// Whatever made the player miss the start, the room plays, so it is asked again. If the
-		// browser wants a tap, this is also what brings up the button for it.
-		const startAgain = setInterval(() => {
+		// A player that missed the start isn't asked over and over. If it still stands a moment later,
+		// the viewer gets the button, whose tap starts any player.
+		let startCheck: ReturnType<typeof setTimeout> | null = null;
+		function checkStart(): void {
+			if (startCheck) {
+				clearTimeout(startCheck);
+			}
+			startCheck = setTimeout(() => {
+				if (store.state.room.isPlaying && player.getSyncRatePlayer()?.isStopped()) {
+					noteState("stands still, shows the button");
+					mediaPlaybackBlocked.value = true;
+				}
+			}, START_CHECK_MS);
+		}
+		watch(() => store.state.room.isPlaying, checkStart);
+
+		// A phone stops the movie when it is locked or another app comes up. Once, on the way back.
+		function onPageBack(): void {
 			if (
+				document.visibilityState === "visible" &&
 				store.state.room.isPlaying &&
 				!mediaPlaybackBlocked.value &&
 				player.getSyncRatePlayer()?.isStopped()
 			) {
 				void applyIsPlaying(true);
+				checkStart();
 			}
-		}, START_AGAIN_MS);
-		onUnmounted(() => clearInterval(startAgain));
+		}
+		document.addEventListener("visibilitychange", onPageBack);
+		onUnmounted(() => {
+			document.removeEventListener("visibilitychange", onPageBack);
+			if (startCheck) {
+				clearTimeout(startCheck);
+			}
+		});
 
 		/** Said after a tap while the room is paused, when there is nothing to see yet. */
 		const readyNote = ref(false);
@@ -716,14 +748,19 @@ export default defineComponent({
 				readyNote.value = true;
 				return;
 			}
-			player?.setPosition(truePosition.value);
+			// With the movie on the device the room's sync brings the player in, aimed right.
+			if (!player.getSyncRatePlayer()?.isOnDevice()) {
+				player?.setPosition(truePosition.value);
+			}
 			applyIsPlaying(store.state.room.isPlaying);
+			checkStart();
 		}
 
 		function onPlayerApiReady() {
 			console.debug("internal player API is now ready");
 		}
 
+		let stoppedAt = Number.NEGATIVE_INFINITY;
 		async function onPlaybackChange(changeTo: boolean) {
 			console.debug(`onPlaybackChange: ${changeTo}`);
 			if (!changeTo) {
@@ -735,6 +772,15 @@ export default defineComponent({
 			}
 			if (changeTo === store.state.room.isPlaying) {
 				return;
+			}
+			if (!changeTo && player.getSyncRatePlayer()) {
+				const now = performance.now();
+				noteState("stopped by itself");
+				if (now - stoppedAt < STOPPED_AGAIN_MS) {
+					checkStart();
+					return;
+				}
+				stoppedAt = now;
 			}
 
 			await applyIsPlaying(store.state.room.isPlaying);
@@ -953,6 +999,11 @@ export default defineComponent({
 
 		// small helper aliases
 		const currentSource = computed(() => store.state.room.currentSource);
+		const deviceMovie = useDeviceMovie();
+		const asksForFile = computed(() => {
+			const source = currentSource.value;
+			return source?.service === "direct" && deviceMovie.asksFor(source.src_url ?? source.id);
+		});
 		const production = computed(() => store.state.production);
 
 		// debug mode
@@ -1022,6 +1073,7 @@ export default defineComponent({
 			onClickUnblockPlayback,
 			playerLocked,
 			readyNote,
+			asksForFile,
 			secondsToTimestamp,
 
 			roomVisibilityIcon,

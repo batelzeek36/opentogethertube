@@ -55,13 +55,16 @@ import {
 	measureSpeed,
 	nextLowerSource,
 	pickAutoSource,
+	PLANE_MAX_QUALITY,
 	saveQualityChoice,
 	saveRecentSpeed,
+	SLOW_BITS_PER_SECOND,
 	sourceForHeight,
 	StallWatch,
 } from "@/util/direct-quality";
 import { useDeviceMovie } from "@/util/device-movie";
 import { playerLocked } from "@/util/player-lock";
+import { noteState } from "@/util/state-log";
 
 interface Props {
 	service: string;
@@ -99,6 +102,11 @@ const deviceCopy = computed(() =>
 		? deviceMovie.movie.value
 		: null,
 );
+/**
+ * Last time the movie came from a file, which this page has lost since. The viewer is asked for it
+ * before anything is streamed: a stream that starts by itself looks the same, until it stutters.
+ */
+const asksForFile = computed(() => deviceMovie.asksFor(videoUrl.value));
 /** Bumped by each load, so one that was waiting on the speed check knows it was replaced. */
 let loadGeneration = 0;
 /** Undoes the "resume here" waiting on a file that was switched away from before it loaded. */
@@ -258,10 +266,14 @@ function play() {
 		return;
 	}
 	wantsToPlay = true;
-	if (held && hasPlayed) {
+	// Asking a player that plays already does nothing good, and on some phones it isn't free.
+	if ((held && hasPlayed) || !hasMovie() || !videoElem.value.paused) {
 		return;
 	}
-	return videoElem.value.play();
+	return videoElem.value.play().catch((e: unknown) => {
+		noteState("play refused", { why: (e as Error | null)?.name ?? "" });
+		throw e;
+	});
 }
 
 function setHold(hold: boolean): void {
@@ -473,7 +485,7 @@ function carryOnWith(setSource: () => void): void {
 		return;
 	}
 	const resumeAt = video.currentTime;
-	const wasPlaying = !video.paused;
+	const wasPlaying = !video.paused || wantsToPlay;
 	setSource();
 	video.load();
 	pendingResume?.abort();
@@ -502,6 +514,12 @@ function stepDownIfOnAuto(): boolean {
 		return false;
 	}
 	console.log("DirectPlayer: moving down to source", lower);
+	const tooMuch = manifest.value.sources[activeSource]?.bitrate;
+	if (tooMuch && (measuredSpeed === null || measuredSpeed > tooMuch)) {
+		measuredSpeed = tooMuch;
+		saveRecentSpeed(tooMuch, Date.now());
+	}
+	noteState("smaller size", { size: manifest.value.sources[lower].quality });
 	switchToSource(lower);
 	return true;
 }
@@ -600,7 +618,7 @@ function stopWaitingForTap(): void {
 
 function onTap(): void {
 	const video = videoElem.value;
-	if (!video?.src) {
+	if (!video) {
 		return;
 	}
 	if (!video.paused) {
@@ -626,7 +644,8 @@ function askToPlay(video: HTMLVideoElement): void {
 				stopWaitingForTap();
 			}
 		});
-	if (!wantsToPlay) {
+	// It counts for the player, with or without a movie in it yet.
+	if (!wantsToPlay || !hasMovie()) {
 		video.pause();
 	}
 }
@@ -634,21 +653,42 @@ function askToPlay(video: HTMLVideoElement): void {
 /** Standing still without meaning to. */
 function isStopped(): boolean {
 	const video = videoElem.value;
-	return !!video?.src && video.paused && !video.ended && !held;
+	return !!video && hasMovie() && video.paused && !video.ended && !held;
+}
+
+function hasMovie(): boolean {
+	return !!videoElem.value?.getAttribute("src");
+}
+
+function hasLanded(): boolean {
+	const video = videoElem.value;
+	return !!video && !video.seeking && video.readyState >= HTMLMediaElement.HAVE_METADATA;
+}
+
+function describe() {
+	const video = videoElem.value;
+	const source = manifest.value?.sources[activeSource];
+	return {
+		from: !hasMovie() ? "nothing yet" : deviceMovie.playing.value ? "device" : "internet",
+		size: source?.quality ?? null,
+		t: Math.round((video?.currentTime ?? 0) * 10) / 10,
+		paused: video?.paused ?? true,
+		ready: video?.readyState ?? 0,
+		ahead: Math.round(loadedFrom(video?.currentTime ?? 0)),
+		rate: video?.playbackRate ?? 1,
+		speed: measuredSpeed === null ? null : Math.round(measuredSpeed / 1000),
+	};
 }
 
 function isOnDevice(): boolean {
 	return deviceMovie.playing.value;
 }
 
-/** Below this, a movie's larger sizes are out of reach and every jump is felt. */
-const SLOW_LINE_BITS_PER_SECOND = 1_500_000;
-
 function isOnSlowLine(): boolean {
 	const picked = manifest.value?.sources[qualities.currentVideoTrack.value];
 	return (
 		!deviceMovie.playing.value &&
-		((measuredSpeed !== null && measuredSpeed < SLOW_LINE_BITS_PER_SECOND) ||
+		((measuredSpeed !== null && measuredSpeed < SLOW_BITS_PER_SECOND) ||
 			(picked !== undefined && picked.quality <= PLANE_MAX_QUALITY))
 	);
 }
@@ -669,6 +709,17 @@ function noteSyncTrouble(): void {
 
 function setAudioBoost(boost: number): void {
 	audioBoost.setBoost(boost);
+}
+
+let wasWaitingForFile = false;
+/** An empty player is ready too: the room goes on, and the movie joins in once it is chosen. */
+function waitForFile(): void {
+	videoElem.value?.removeAttribute("src");
+	wasWaitingForFile = true;
+	deviceMovie.playing.value = false;
+	qualities.videoTracks.value = getVideoTracks();
+	qualities.currentVideoTrack.value = -1;
+	emit("apiready");
 }
 
 async function loadVideoSource() {
@@ -709,6 +760,10 @@ async function loadVideoSource() {
 			return;
 		}
 		// With a copy on the device there is nothing to choose, and no speed to measure for it.
+		if (asksForFile.value) {
+			waitForFile();
+			return;
+		}
 		const chosenHeight = sources.length > 1 && !deviceCopy.value ? loadQualityChoice() : null;
 		const onAuto = chosenHeight === null;
 		if (onAuto && sources.length > 1 && !deviceCopy.value) {
@@ -727,6 +782,10 @@ async function loadVideoSource() {
 		qualities.videoTracks.value = getVideoTracks();
 		qualities.currentVideoTrack.value = onAuto ? -1 : start;
 	} else {
+		if (asksForFile.value) {
+			waitForFile();
+			return;
+		}
 		if (deviceCopy.value) {
 			startDeviceCopy(deviceCopy.value);
 		} else {
@@ -795,6 +854,7 @@ function onWaiting() {
 }
 
 function onVideoWaiting() {
+	noteState("waiting", { t: Math.round(videoElem.value?.currentTime ?? 0) });
 	onWaiting();
 	stepDownIfStruggling();
 }
@@ -848,11 +908,19 @@ onBeforeUnmount(() => {
 	deviceMovie.playing.value = false;
 });
 
+watch(asksForFile, (asks, asked) => {
+	if (asked && !asks && !deviceCopy.value && !hasMovie()) {
+		// "Stream it instead"
+		void loadVideoSource();
+	}
+});
+
 watch(deviceCopy, async (copy, previous) => {
 	// While a video is loading, the load itself picks up the copy.
-	if (!videoElem.value?.src || copy?.url === previous?.url) {
+	if (!videoElem.value || (!hasMovie() && !wasWaitingForFile) || copy?.url === previous?.url) {
 		return;
 	}
+	wasWaitingForFile = false;
 	if (copy) {
 		carryOnWith(() => startDeviceCopy(copy));
 		qualities.currentVideoTrack.value = -1;
@@ -898,6 +966,9 @@ defineExpose({
 	noteSyncTrouble,
 	isOnDevice,
 	isStopped,
+	hasMovie,
+	hasLanded,
+	describe,
 	isOnSlowLine,
 	loadedFrom,
 	setHold,

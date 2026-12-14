@@ -46,6 +46,10 @@ const movie = shallowRef<DeviceMovie | null>(null);
 const wanted = ref(false);
 const playing = ref(false);
 const problem = shallowRef<DeviceMovieProblem | null>(null);
+/** The viewer would rather stream than choose the file again, until the page reloads. */
+const streams = ref(false);
+/** Opens the file picker. Set by the panel that has it. */
+let openPicker: (() => void) | null = null;
 
 /** The last part of the address. It tells movies apart without writing down the whole link. */
 export function nameInUrl(url: string): string {
@@ -206,8 +210,14 @@ function forgetSaved(): void {
 	}
 }
 
+/** Whether this room's movie came from a file last time, and the page has to be given it again. */
+function asksFor(room: string): boolean {
+	return !streams.value && movie.value?.room !== room && wasUsedFor(room);
+}
+
 /** Back to the movie on the internet. The copy stays at hand until the page is closed. */
 function stop(): void {
+	streams.value = true;
 	wanted.value = false;
 }
 
@@ -251,6 +261,12 @@ export function useDeviceMovie() {
 		resume,
 		failed,
 		wasUsedFor,
+		asksFor,
+		/** Has to be called from a tap. */
+		choose: () => openPicker?.(),
+		setPicker(open: (() => void) | null) {
+			openPicker = open;
+		},
 	};
 }
 
@@ -260,4 +276,5 @@ export function resetDeviceMovie(): void {
 	wanted.value = false;
 	playing.value = false;
 	problem.value = null;
+	streams.value = false;
 }

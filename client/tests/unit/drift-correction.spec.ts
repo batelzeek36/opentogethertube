@@ -178,47 +178,6 @@ describe("DriftCorrector", () => {
 		});
 	});
 
-	describe("with the movie on the device", () => {
-		const local = (over: Partial<DriftInput>) => input({ onDevice: true, ...over });
-
-		it("eases a gap of up to three seconds back, and never jumps for it", () => {
-			for (const drift of [0.3, 1.2, 2.9, -2.9]) {
-				corrector.reset();
-				for (let now = 0; now < 60_000; now += TICK_MS) {
-					const step = corrector.step(local({ drift, now }));
-					expect(step.seek).toBe(false);
-					expect(step.rate).toBe(drift > 0 ? 1 + ADJUST_RATE : 1 - ADJUST_RATE);
-				}
-			}
-			expect(corrector.step(local({ drift: 3.1 })).seek).toBe(true);
-		});
-
-		it("leaves a stream that can keep up exactly as it was", () => {
-			expect(corrector.step(input({ drift: 0.2, onDevice: false }))).toEqual({
-				...HOLD,
-				rate: 1,
-			});
-		});
-
-		it("goes to the very spot a paused room is on, and not again once there", () => {
-			const paused = { roomPlaying: false, canAdjustRate: false };
-			expect(corrector.step(local({ ...paused, drift: -0.4, now: 0 })).seek).toBe(true);
-			expect(corrector.step(local({ ...paused, drift: -0.4, now: 100 })).seek).toBe(false);
-			expect(corrector.step(local({ ...paused, drift: 0.01, now: 500 })).seek).toBe(false);
-			// Somebody moves the paused room.
-			expect(corrector.step(local({ ...paused, drift: 60, now: 600 })).seek).toBe(true);
-		});
-
-		it("stops trying when a player can't land on the exact spot", () => {
-			const paused = { roomPlaying: false, drift: 0.2 };
-			const seeks = Array.from(
-				{ length: 40 },
-				(_, i) => corrector.step(local({ ...paused, now: i * TICK_MS })).seek,
-			);
-			expect(seeks.filter(Boolean)).toHaveLength(1);
-		});
-	});
-
 	describe("when seeks are slow to land", () => {
 		/**
 		 * A player that takes the given time to land every seek, in a room that keeps moving. Each

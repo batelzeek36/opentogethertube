@@ -106,6 +106,12 @@ export interface MediaPlayerWithSyncRate extends MediaPlayer {
 	isOnDevice(): boolean;
 	/** Standing still, though nothing here asked for that. */
 	isStopped(): boolean;
+	/** There is a movie in the player. There isn't while it waits for the viewer to choose a file. */
+	hasMovie(): boolean;
+	/** Knows its movie and isn't in the middle of a jump. It may not have begun to play yet. */
+	hasLanded(): boolean;
+	/** What the player is doing, for the state log. */
+	describe(): Record<string, string | number | boolean | null>;
 	/** The connection is too slow to load the movie much faster than it plays. */
 	isOnSlowLine(): boolean;
 	/** Seconds of the movie that are loaded from the given spot on, 0 if that spot isn't loaded. */
@@ -179,6 +185,11 @@ export class MediaPlayerV2 {
 			return 0;
 		}
 		return this.player.value.getPosition();
+	}
+	/** Where a player that can tell right away is, or 0. */
+	getPositionNow(): number {
+		const position = this.getPosition();
+		return typeof position === "number" ? position : 0;
 	}
 	setPosition(position: number): void {
 		if (!this.checkForPlayer(this.player.value)) {
