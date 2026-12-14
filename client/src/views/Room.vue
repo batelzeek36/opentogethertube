@@ -80,6 +80,7 @@
 							<Chat ref="chat" @link-click="setAddPreviewText" />
 						</div>
 						<MovieOnlyButton v-show="controlsVisible" @click="enterMovieOnly" />
+						<SyncLine :state="patientState" :behind="behind" />
 						<MovieOnlyLayer
 							v-if="movieOnly"
 							:revealed="movieOnlyRevealed"
@@ -130,7 +131,7 @@
 				</div>
 			</div>
 			<div class="my-2.5">
-				<DeviceMoviePanel />
+				<DeviceMoviePanel :position="truePosition" />
 				<VoicePanel />
 				<RestoreQueue />
 				<VoteSkip />
@@ -322,6 +323,8 @@ import MovieOnlyLayer from "@/components/MovieOnlyLayer.vue";
 import ReactionOverlay from "@/components/ReactionOverlay.vue";
 import VoicePanel from "@/components/VoicePanel.vue";
 import DeviceMoviePanel from "@/components/DeviceMoviePanel.vue";
+import SyncLine from "@/components/SyncLine.vue";
+import { useSavedMovie } from "@/saved-movie";
 import VoiceTalkButton from "@/components/VoiceTalkButton.vue";
 import { provideVoice } from "@/voice/session";
 import UserList from "@/components/UserList.vue";
@@ -375,6 +378,7 @@ export default defineComponent({
 		ReactionOverlay,
 		VoicePanel,
 		DeviceMoviePanel,
+		SyncLine,
 		VoiceTalkButton,
 		AddPreview,
 		UserList,
@@ -638,7 +642,12 @@ export default defineComponent({
 		// to interact with the page before playback can start. This is because browsers block autoplaying videos.
 		const mediaPlaybackBlocked = ref(false);
 
-		useRoomSync({ player, truePosition, blocked: mediaPlaybackBlocked });
+		const { behind, patientState } = useRoomSync({
+			player,
+			truePosition,
+			blocked: mediaPlaybackBlocked,
+			saving: useSavedMovie().percent,
+		});
 
 		async function applyIsPlaying(playing: boolean): Promise<void> {
 			await waitForPlayer();
@@ -934,6 +943,8 @@ export default defineComponent({
 
 			truePosition,
 			sliderPosition,
+			behind,
+			patientState,
 
 			isConnected,
 			connectionStatus,

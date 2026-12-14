@@ -1,9 +1,10 @@
 import { onUnmounted, type Ref, ref, watch } from "vue";
 import type { PlaybackReport } from "ott-common/models/playback";
-import type { MediaPlayerV2 } from "./media-player";
+import type { MediaPlayerV2, MediaPlayerWithSyncRate } from "./media-player";
 import { useConnection } from "@/plugins/connection";
 import { useStore } from "@/store";
 import { DriftCorrector } from "@/util/drift-correction";
+import { MOVED_FROM_SECONDS, type PatientState, PatientSync } from "@/util/patient-sync";
 import { useRoomApi } from "@/util/roomapi";
 
 const PAUSED_CHECK_MS = 250;
@@ -28,6 +29,10 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 	const connection = useConnection();
 	const roomapi = useRoomApi(connection);
 	const corrector = new DriftCorrector();
+	const patient = new PatientSync();
+	/** Jumping didn't keep this player with the room, so it is on the patient way from here on. */
+	let jumpsFail = false;
+	const patientState = ref<PatientState>("idle");
 	/** Whole seconds behind the room, 0 when in step. */
 	const behind = ref(0);
 
@@ -51,6 +56,13 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 		const isPlaying = store.state.room.isPlaying;
 		behind.value =
 			isPlaying && !blocked.value && drift >= BEHIND_FROM_SECONDS ? Math.round(drift) : 0;
+		const moved = noteRoomMove(roomPosition);
+		if (!syncRatePlayer.isOnDevice() && (jumpsFail || syncRatePlayer.isOnSlowLine())) {
+			followPatiently(syncRatePlayer, roomPosition, drift, moved);
+			return;
+		}
+		patientState.value = "idle";
+		syncRatePlayer.setHold(false);
 		const { seek, rate, lead, struggling } = corrector.step({
 			drift,
 			roomSpeed: store.state.room.playbackSpeed,
@@ -67,8 +79,45 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 			player.setPosition(Math.min(roomPosition + lead, end));
 		}
 		if (struggling) {
+			jumpsFail = true;
+			patient.reset();
 			syncRatePlayer.noteSyncTrouble();
 		}
+	}
+
+	function followPatiently(
+		syncRatePlayer: MediaPlayerWithSyncRate,
+		roomPosition: number,
+		drift: number,
+		moved: boolean,
+	): void {
+		const step = patient.step({
+			drift,
+			roomSpeed: store.state.room.playbackSpeed,
+			roomPlaying: store.state.room.isPlaying,
+			blocked: blocked.value,
+			ahead: syncRatePlayer.loadedFrom(roomPosition - drift),
+			roomIsLoaded: syncRatePlayer.loadedFrom(roomPosition) > 0,
+			moved,
+			now: performance.now(),
+		});
+		patientState.value = step.state;
+		syncRatePlayer.setSyncRate(step.rate);
+		syncRatePlayer.setHold(step.hold);
+		if (step.seek) {
+			const end = store.state.room.currentSource?.length ?? Number.POSITIVE_INFINITY;
+			player.setPosition(Math.min(roomPosition + step.lead, end));
+		}
+	}
+
+	let lastRoom: { position: number; at: number } | null = null;
+	/** Whether the room is somewhere it couldn't have got to by playing: somebody moved the movie. */
+	function noteRoomMove(position: number): boolean {
+		const at = performance.now();
+		const played = lastRoom && store.state.room.isPlaying ? (at - lastRoom.at) / 1000 : 0;
+		const expected = lastRoom && lastRoom.position + played * store.state.room.playbackSpeed;
+		lastRoom = { position, at };
+		return expected !== null && Math.abs(position - expected) > MOVED_FROM_SECONDS + 0.5;
 	}
 
 	watch(truePosition, follow);
@@ -79,7 +128,12 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 	);
 	watch(
 		() => store.state.room.currentSource,
-		() => corrector.reset(),
+		() => {
+			corrector.reset();
+			patient.reset();
+			jumpsFail = false;
+			lastRoom = null;
+		},
 	);
 	// Streaming or from a file on the device: what was learned about one says nothing of the other.
 	watch(
@@ -125,5 +179,5 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 		clearInterval(reporting);
 	});
 
-	return { behind };
+	return { behind, patientState };
 }

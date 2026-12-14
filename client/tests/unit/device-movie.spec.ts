@@ -170,9 +170,35 @@ describe("picking a file", () => {
 
 	it("goes back to the internet when the copy won't play", async () => {
 		await device.pick(file(686), ROOM, versions);
-		device.failed();
+		await device.failed();
 		expect(device.wanted.value).toBe(false);
 		expect(device.problem.value).toEqual({ kind: "unplayable" });
+	});
+
+	it("tries the other way to play a saved copy before giving up on it", async () => {
+		const version = versions[0];
+		const copy = { room: ROOM.url, version, from: "saved" as const };
+		const other = { ...copy, url: "blob:whole" };
+		device.playSaved({ ...copy, url: "/saved-movie/x", otherwise: async () => other });
+		await device.failed();
+		expect([device.wanted.value, device.movie.value?.url]).toEqual([true, "blob:whole"]);
+		await device.failed();
+		expect([device.wanted.value, device.problem.value]).toEqual([
+			false,
+			{ kind: "unplayable" },
+		]);
+	});
+
+	it("blames nothing when a copy that is still coming in runs out", async () => {
+		device.playSaved({
+			room: ROOM.url,
+			version: versions[0],
+			url: "/saved-movie/x",
+			from: "saved",
+			unfinished: () => true,
+		});
+		await device.failed();
+		expect([device.wanted.value, device.problem.value]).toEqual([false, null]);
 	});
 
 	it("lets go of the old file when another is picked", async () => {

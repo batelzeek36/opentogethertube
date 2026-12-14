@@ -212,6 +212,10 @@ export default {
 			device: "plays its own copy",
 			saving: "saving, {percent}%",
 		},
+		"slow-line": {
+			filling: "Slow connection: loading the next part",
+			behind: "Slow connection: you're {seconds} s behind, catching up",
+		},
 		"con-status": {
 			connecting: "Connecting...",
 			connected: "Connected",
@@ -367,7 +371,7 @@ export default {
 		"voice-owner-only": "Only the room owner can change the voice rules.",
 	},
 	"device-movie": {
-		title: "Play the movie from this device",
+		title: "The movie on this device",
 		devices: { phone: "phone", tablet: "tablet", computer: "computer" },
 		versions: {
 			mini: "Smallest",
@@ -376,24 +380,43 @@ export default {
 			large: "Large",
 			full: "Full size",
 		},
-		version: "{name} ({size})",
+		which: "Size to save",
+		save: "Save to this {device}",
+		"save-hint":
+			"Keep this page open while it saves. If the Wi-Fi drops, it carries on by itself.",
+		saving: "Saving to this {device}",
+		"saving-percent": "Saving to this {device}, {percent}%",
+		amount: "{saved} of {bytes}",
+		left: "{time} left",
+		"about-a-minute": "About a minute",
+		"about-minutes": "About {minutes} min",
+		waiting: "Waiting for the connection. It carries on by itself.",
+		"checking-whole": "Checking the whole movie",
+		remove: "Remove ({size})",
+		"save-problems": {
+			changed:
+				"This movie changed in the room, so what was saved no longer fits. Save it again.",
+			full: "Your {device} is full. Free some space, then tap Save again. It goes on where it stopped.",
+			broken: "Your {device} couldn't store the movie. Reload this page, and it goes on where it stopped.",
+			"no-room": "There isn't enough space. This size needs {size} on your {device}.",
+			private: "A private tab can't save movies. Open the room in a normal tab.",
+		},
 		choose: "Play the file on my {device}",
 		"choose-again": "Choose the file again",
 		checking: "Checking the file",
-		resume: "Play from my {device} again",
+		resume: "Play from my {device}",
 		where: "Tap it, then Choose File, then Downloads.",
 		"where-computer": "Pick the movie in your Downloads folder.",
 		forgotten: "Your {device} forgets the file when this page reloads.",
-		download: "Not downloaded yet?",
 		playing: "Playing from your {device}",
 		"playing-hint": "Play, pause and chat still follow the room.",
 		stop: "Use internet",
 		problems: {
 			unfinished:
 				"This file is {size} and should be {expected}. Let the download finish, then choose it again.",
-			"other-file": "That isn't this movie. Choose the file you downloaded from this room.",
+			"other-file": "That isn't this movie. Choose the file you downloaded for this room.",
 			"other-length":
-				"That file runs {length}, and this movie runs {expected}. Choose the file you downloaded from this room.",
+				"That file runs {length}, and this movie runs {expected}. Choose the file you downloaded for this room.",
 			unplayable:
 				"Your {device} couldn't play that file, so the movie comes from the internet again.",
 		},

@@ -245,12 +245,43 @@ const emit = defineEmits<{
 	"buffer-spans": [spans: TimeRanges];
 }>();
 
+/** The room wants this player to play. It may still be standing still to load first. */
+let wantsToPlay = false;
+let held = false;
+/** Browsers want a tap before the first start, and only a real attempt to play shows whether. */
+let hasPlayed = false;
+
 function play() {
 	if (!videoElem.value) {
 		console.error("player not ready");
 		return;
 	}
+	wantsToPlay = true;
+	if (held && hasPlayed) {
+		return;
+	}
 	return videoElem.value.play();
+}
+
+function setHold(hold: boolean): void {
+	const video = videoElem.value;
+	if (!video || held === hold || (hold && !hasPlayed)) {
+		return;
+	}
+	held = hold;
+	if (hold) {
+		video.pause();
+	} else if (wantsToPlay) {
+		resumePlaying(video);
+	}
+}
+
+function resumePlaying(video: HTMLVideoElement): void {
+	video.play().catch(e => {
+		console.error("DirectPlayer: error resuming:", e);
+		// The room puts up its Play button when a browser wants a tap first.
+		emit("paused");
+	});
 }
 
 function pause() {
@@ -258,6 +289,7 @@ function pause() {
 		console.error("player not ready");
 		return;
 	}
+	wantsToPlay = false;
 	videoElem.value.pause();
 }
 
@@ -451,12 +483,8 @@ function carryOnWith(setSource: () => void): void {
 		"loadedmetadata",
 		() => {
 			video.currentTime = resumeAt;
-			if (wasPlaying) {
-				video.play().catch(e => {
-					console.error("DirectPlayer: error resuming after switching files:", e);
-					// The room puts up its Play button when a browser wants a tap first.
-					emit("paused");
-				});
+			if (wasPlaying && !held) {
+				resumePlaying(video);
 			}
 		},
 		{ once: true, signal: pendingResume.signal },
@@ -557,6 +585,28 @@ function canAdjustRate(): boolean {
 
 function isOnDevice(): boolean {
 	return deviceMovie.playing.value;
+}
+
+/** Below this, a movie's larger sizes are out of reach and every jump is felt. */
+const SLOW_LINE_BITS_PER_SECOND = 1_500_000;
+
+function isOnSlowLine(): boolean {
+	const picked = manifest.value?.sources[qualities.currentVideoTrack.value];
+	return (
+		!deviceMovie.playing.value &&
+		((measuredSpeed !== null && measuredSpeed < SLOW_LINE_BITS_PER_SECOND) ||
+			(picked !== undefined && picked.quality <= PLANE_MAX_QUALITY))
+	);
+}
+
+function loadedFrom(position: number): number {
+	const buffered = videoElem.value?.buffered;
+	for (let i = 0; i < (buffered?.length ?? 0); i++) {
+		if (buffered && buffered.start(i) <= position + 0.2 && position < buffered.end(i)) {
+			return buffered.end(i) - position;
+		}
+	}
+	return 0;
 }
 
 function noteSyncTrouble(): void {
@@ -670,11 +720,15 @@ function onCanPlay() {
 }
 
 function onPlaying() {
+	hasPlayed = true;
 	emit("playing");
 }
 
 function onPaused() {
-	emit("paused");
+	// Standing still to load is this player's own business. The room goes on.
+	if (!(held && wantsToPlay)) {
+		emit("paused");
+	}
 }
 
 function onWaiting() {
@@ -779,6 +833,9 @@ defineExpose({
 	canAdjustRate,
 	noteSyncTrouble,
 	isOnDevice,
+	isOnSlowLine,
+	loadedFrom,
+	setHold,
 	setAudioBoost,
 } satisfies MediaPlayerWithCaptions & MediaPlayerWithPlaybackRate & MediaPlayerWithAudioBoost & MediaPlayerWithQuality & MediaPlayerWithSyncRate);
 </script>

@@ -20,8 +20,14 @@ export interface DeviceMovie {
 	/** The room video this is a copy of. */
 	room: string;
 	version: MovieVersion;
-	/** What to play. Only good until the page is closed. */
+	/** What to play. */
 	url: string;
+	/** The viewer chose a file, or the room saved it in the page. */
+	from: "picked" | "saved";
+	/** Another way to play the same copy, for when this one doesn't work here. */
+	otherwise?: () => Promise<DeviceMovie | null>;
+	/** Part of it is still on its way, so trouble playing it says nothing about the copy. */
+	unfinished?: () => boolean;
 }
 
 export type DeviceMovieProblem =
@@ -42,7 +48,7 @@ const playing = ref(false);
 const problem = shallowRef<DeviceMovieProblem | null>(null);
 
 /** The last part of the address. It tells movies apart without writing down the whole link. */
-function nameInUrl(url: string): string {
+export function nameInUrl(url: string): string {
 	return url.split(QUERY_OR_HASH)[0].split("/").pop() ?? "";
 }
 
@@ -149,7 +155,7 @@ function lengthOf(url: string): Promise<number | null> {
 function use(next: DeviceMovie | null): void {
 	const previous = movie.value;
 	movie.value = next;
-	if (previous && previous.url !== next?.url) {
+	if (previous?.url.startsWith("blob:") && previous.url !== next?.url) {
 		URL.revokeObjectURL(previous.url);
 	}
 }
@@ -187,10 +193,25 @@ async function pick(
 		"version" in match
 			? match.version
 			: { url: room.url, height: 0, name: "full" as const, bytes: file.size };
-	use({ room: room.url, version, url });
+	use({ room: room.url, version, url, from: "picked" });
 	wanted.value = true;
 	remember(room.url);
 	return true;
+}
+
+/** Plays a copy that the room saved in the page. */
+function playSaved(copy: DeviceMovie): void {
+	problem.value = null;
+	use(copy);
+	wanted.value = true;
+}
+
+/** The saved copy is gone, so it can't be played either. */
+function forgetSaved(): void {
+	if (movie.value?.from === "saved") {
+		wanted.value = false;
+		use(null);
+	}
 }
 
 /** Back to the movie on the internet. The copy stays at hand until the page is closed. */
@@ -203,8 +224,21 @@ function resume(): void {
 	wanted.value = movie.value !== null;
 }
 
-/** The player couldn't play the copy, so the viewer gets the one on the internet. */
-function failed(): void {
+/** The player couldn't play the copy: another way if there is one, or else the internet. */
+async function failed(): Promise<void> {
+	const copy = movie.value;
+	if (copy?.unfinished?.()) {
+		wanted.value = false;
+		return;
+	}
+	const other = await copy?.otherwise?.().catch(() => null);
+	if (movie.value !== copy) {
+		return;
+	}
+	if (other && wanted.value) {
+		use(other);
+		return;
+	}
 	problem.value = { kind: "unplayable" };
 	wanted.value = false;
 }
@@ -219,6 +253,8 @@ export function useDeviceMovie() {
 		playing,
 		problem,
 		pick,
+		playSaved,
+		forgetSaved,
 		stop,
 		resume,
 		failed,
