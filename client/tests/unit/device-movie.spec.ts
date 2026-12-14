@@ -85,44 +85,38 @@ describe("matchFile", () => {
 });
 
 describe("loadVersions", () => {
-	const answer = (over: Partial<Response>) => Promise.resolve(over as Response);
-	const sizes: Record<string, string> = { mini: "390", "360p": "686", "1080p": "7210" };
-
-	it("lists sources and save-only files with their sizes, smallest first", async () => {
-		const manifest = {
-			sources: [
-				{ url: at("B-1080p.mp4"), quality: 1080 },
-				{ url: at("B-360p.mp4"), quality: 360 },
-			],
-			downloads: [{ url: at("B-mini.mp4"), quality: 360, name: "mini" }],
-		};
-		vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-			if (init?.method !== "HEAD") {
-				return answer({ ok: true, json: () => Promise.resolve(manifest) });
-			}
-			const size = Object.entries(sizes).find(([k]) => url.includes(k))?.[1] ?? "";
-			return answer({ ok: true, headers: new Headers({ "content-length": size }) });
+	it("lists sources and save-only files, smallest first, and asks for nothing but the manifest", async () => {
+		const asked: unknown[] = [];
+		vi.stubGlobal("fetch", (...args: unknown[]) => {
+			asked.push(args);
+			const manifest = {
+				sources: [
+					{ url: at("B-1080p.mp4"), quality: 1080, bytes: 7210 },
+					{ url: at("B-360p.mp4"), quality: 360, bytes: 686 },
+					{ url: at("B-720p.mp4"), quality: 720 },
+				],
+				downloads: [{ url: at("B-mini.mp4"), quality: 360, name: "mini", bytes: 390 }],
+			};
+			return Promise.resolve({ ok: true, json: () => Promise.resolve(manifest) });
 		});
 		const found = await loadVersions(ROOM.url, "application/json");
 		expect(found.map(v => [v.name, v.height, v.bytes])).toEqual([
 			["mini", 360, 390],
 			["small", 360, 686],
 			["full", 1080, 7210],
+			["large", 720, null],
 		]);
+		// Asking the server for a video's size makes Cloudflare fetch all of it from us.
+		expect(asked).toEqual([[ROOM.url]]);
 	});
 
-	it("treats a room with one plain file as its only version", async () => {
-		vi.stubGlobal("fetch", () =>
-			answer({ ok: true, headers: new Headers({ "content-length": "42" }) }),
-		);
+	it("treats a room with one plain file as its only version, and asks for nothing", async () => {
+		const fetched = vi.fn();
+		vi.stubGlobal("fetch", fetched);
 		expect(await loadVersions(at("Tree.mp4"), "video/mp4")).toEqual([
-			{ url: at("Tree.mp4"), height: 0, name: "full", bytes: 42 },
+			{ url: at("Tree.mp4"), height: 0, name: "full", bytes: null },
 		]);
-	});
-
-	it("leaves the size open when the server doesn't answer", async () => {
-		vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
-		expect((await loadVersions(at("Tree.mp4"), "video/mp4"))[0].bytes).toBeNull();
+		expect(fetched).not.toHaveBeenCalled();
 	});
 });
 

@@ -189,6 +189,8 @@ const CustomMediaSourceSchema = z.object({
 		.positive("bitrate must be positive")
 		.finite("bitrate must be finite")
 		.optional(),
+	/** The file's exact size, by which a downloaded copy of it is recognised. */
+	bytes: z.number().int().positive().optional(),
 });
 
 /** A file people can save to a device and play from there, which no player has to be able to stream. */
@@ -199,6 +201,7 @@ const CustomMediaDownloadSchema = z.object({
 		.positive("quality must be positive")
 		.finite("quality must be finite"),
 	name: z.enum(["mini", "small", "medium", "large", "full"]).optional(),
+	bytes: z.number().int().positive().optional(),
 });
 
 // const CustomMediaAudioTrackSchema = z.object({

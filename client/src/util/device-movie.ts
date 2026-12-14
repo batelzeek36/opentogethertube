@@ -73,19 +73,13 @@ function wasUsedFor(room: string): boolean {
 	}
 }
 
-async function sizeOf(url: string): Promise<number | null> {
-	try {
-		const response = await fetch(url, { method: "HEAD", cache: "no-store" });
-		const bytes = Number(response.headers.get("content-length"));
-		return response.ok && bytes > 0 ? bytes : null;
-	} catch {
-		return null;
-	}
-}
-
-/** Every size of the movie the room has, smallest first. */
+/**
+ * Every size of the movie the room has, smallest first. How large each file is comes from the
+ * manifest and is never asked of the server: a HEAD request for a video makes Cloudflare fetch the
+ * whole file from us, and one page load asking for five of them filled the line for everybody.
+ */
 export async function loadVersions(room: string, mime: string): Promise<MovieVersion[]> {
-	let files: Omit<MovieVersion, "bytes">[] = [{ url: room, height: 0, name: "full" }];
+	let files: MovieVersion[] = [{ url: room, height: 0, name: "full", bytes: null }];
 	if (mime === "application/json") {
 		const response = await fetch(room);
 		if (!response.ok) {
@@ -96,12 +90,10 @@ export async function loadVersions(room: string, mime: string): Promise<MovieVer
 			url: f.url,
 			height: f.quality,
 			name: ("name" in f && f.name) || versionName(f.quality),
+			bytes: f.bytes ?? null,
 		}));
 	}
-	const versions = await Promise.all(
-		files.map(async f => ({ ...f, bytes: await sizeOf(f.url) })),
-	);
-	return versions.sort(
+	return files.sort(
 		(a, b) => (a.bytes ?? Number.POSITIVE_INFINITY) - (b.bytes ?? Number.POSITIVE_INFINITY),
 	);
 }

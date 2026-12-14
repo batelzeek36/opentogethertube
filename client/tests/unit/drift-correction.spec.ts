@@ -181,12 +181,16 @@ describe("DriftCorrector", () => {
 	describe("with the movie on the device", () => {
 		const local = (over: Partial<DriftInput>) => input({ onDevice: true, ...over });
 
-		it("holds the player much closer than a stream", () => {
-			expect(corrector.step(local({ drift: 0.4 })).seek).toBe(true);
-			corrector.reset();
-			expect(corrector.step(input({ drift: 0.4 })).seek).toBe(false);
-			corrector.reset();
-			expect(corrector.step(local({ drift: 0.1 })).rate).toBe(1 + ADJUST_RATE);
+		it("eases a gap of up to three seconds back, and never jumps for it", () => {
+			for (const drift of [0.3, 1.2, 2.9, -2.9]) {
+				corrector.reset();
+				for (let now = 0; now < 60_000; now += TICK_MS) {
+					const step = corrector.step(local({ drift, now }));
+					expect(step.seek).toBe(false);
+					expect(step.rate).toBe(drift > 0 ? 1 + ADJUST_RATE : 1 - ADJUST_RATE);
+				}
+			}
+			expect(corrector.step(local({ drift: 3.1 })).seek).toBe(true);
 		});
 
 		it("leaves a stream that can keep up exactly as it was", () => {
@@ -211,7 +215,7 @@ describe("DriftCorrector", () => {
 				{ length: 40 },
 				(_, i) => corrector.step(local({ ...paused, now: i * TICK_MS })).seek,
 			);
-			expect(seeks.filter(Boolean)).toHaveLength(3);
+			expect(seeks.filter(Boolean)).toHaveLength(1);
 		});
 	});
 
