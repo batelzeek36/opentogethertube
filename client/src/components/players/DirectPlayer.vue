@@ -61,6 +61,7 @@ import {
 	StallWatch,
 } from "@/util/direct-quality";
 import { useDeviceMovie } from "@/util/device-movie";
+import { playerLocked } from "@/util/player-lock";
 
 interface Props {
 	service: string;
@@ -583,6 +584,59 @@ function canAdjustRate(): boolean {
 	return !!video && !video.paused && !video.ended && isSettled();
 }
 
+/**
+ * An iPhone plays sound only after a tap, and remembers that for this very player until the page
+ * reloads. Any tap will do, so the first one anywhere on the page is used for it. From then on the
+ * room can start the movie by itself.
+ */
+const TAPS = ["touchend", "click", "keydown"] as const;
+
+function stopWaitingForTap(): void {
+	playerLocked.value = false;
+	for (const tap of TAPS) {
+		document.removeEventListener(tap, onTap, true);
+	}
+}
+
+function onTap(): void {
+	const video = videoElem.value;
+	if (!video?.src) {
+		return;
+	}
+	if (!video.paused) {
+		stopWaitingForTap();
+		return;
+	}
+	askToPlay(video);
+}
+
+/**
+ * Asks the browser to play, which settles whether it lets the room start the movie. While the room
+ * is paused the player is paused again in the same breath, so nothing is seen or heard of it.
+ */
+function askToPlay(video: HTMLVideoElement): void {
+	video
+		.play()
+		.then(stopWaitingForTap)
+		.catch((e: unknown) => {
+			// Being paused again ends the promise too, with another name than a refusal.
+			if ((e as Error | null)?.name === "NotAllowedError") {
+				playerLocked.value = true;
+			} else {
+				stopWaitingForTap();
+			}
+		});
+	if (!wantsToPlay) {
+		video.pause();
+	}
+}
+
+/** Standing still without meaning to. */
+function isStopped(): boolean {
+	const video = videoElem.value;
+	return !!video?.src && video.paused && !video.ended && !held;
+}
+
 function isOnDevice(): boolean {
 	return deviceMovie.playing.value;
 }
@@ -699,7 +753,12 @@ async function loadVideoSource() {
 	videoElem.value.poster = thumbnail.value ?? "";
 	videoElem.value.load();
 	// this is needed to get the player to keep playing after the previous video has ended
-	videoElem.value.play();
+	videoElem.value.play().catch((e: unknown) => {
+		// The earliest moment a browser says that it wants a tap first.
+		if ((e as Error | null)?.name === "NotAllowedError") {
+			playerLocked.value = true;
+		}
+	});
 
 	console.log("DirectPlayer: current subtitle track:", captions.currentTrack.value);
 	console.log("DirectPlayer: current video track:", qualities.currentVideoTrack.value);
@@ -774,10 +833,15 @@ function onError(err: Event) {
 }
 
 onMounted(() => {
+	for (const tap of TAPS) {
+		document.addEventListener(tap, onTap, true);
+	}
 	loadVideoSource();
 });
 
 onBeforeUnmount(() => {
+	stopWaitingForTap();
+	playerLocked.value = false;
 	destroyJassub();
 	loadGeneration += 1;
 	pendingResume?.abort();
@@ -833,6 +897,7 @@ defineExpose({
 	canAdjustRate,
 	noteSyncTrouble,
 	isOnDevice,
+	isStopped,
 	isOnSlowLine,
 	loadedFrom,
 	setHold,

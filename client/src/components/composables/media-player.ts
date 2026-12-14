@@ -104,6 +104,8 @@ export interface MediaPlayerWithSyncRate extends MediaPlayer {
 	noteSyncTrouble(): void;
 	/** The movie comes from a file on the device, so jumps land at once and cost nothing. */
 	isOnDevice(): boolean;
+	/** Standing still, though nothing here asked for that. */
+	isStopped(): boolean;
 	/** The connection is too slow to load the movie much faster than it plays. */
 	isOnSlowLine(): boolean;
 	/** Seconds of the movie that are loaded from the given spot on, 0 if that spot isn't loaded. */

@@ -100,16 +100,29 @@
 						<div
 							class="movie-only-play pointer-events-none absolute inset-0 z-200 flex items-center justify-center"
 							data-movie-only-keep
-							v-if="mediaPlaybackBlocked"
+							v-if="mediaPlaybackBlocked || playerLocked || readyNote"
 						>
+							<p
+								v-if="readyNote && !playerLocked"
+								class="rounded-md bg-black/70 px-4 py-3 text-center text-white"
+								role="status"
+								data-cy="ready-note"
+							>
+								{{ $t("room.ready") }}
+							</p>
 							<Button
+								v-else
 								class="pointer-events-auto"
 								size="xl"
 								variant="default"
 								@click="onClickUnblockPlayback"
 							>
 								<Icon :icon="mdiPlay" class="size-5" />
-								{{ $t("common.play") }}
+								{{
+									store.state.room.isPlaying
+										? $t("room.tap-to-join")
+										: $t("room.tap-to-get-ready")
+								}}
 							</Button>
 						</div>
 					</div>
@@ -356,10 +369,13 @@ import { useCaptions, useMediaPlayer, useVolume } from "@/components/composables
 import { useGrants } from "@/components/composables/grants";
 import { isOfficialSite } from "@/util/misc";
 import { useRoomSync } from "@/components/composables/room-sync";
+import { playerLocked } from "@/util/player-lock";
 import { playbackToggleGate, releaseFocusedButton } from "@/util/playback-toggle";
 import { Visibility } from "ott-common/models/types";
 
 const VIDEO_CONTROLS_HIDE_TIMEOUT = 3000;
+/** How soon a player that missed the start is asked to play again. */
+const START_AGAIN_MS = 2000;
 const QUEUE_TABS = ["queue", "add", "settings"] as const;
 
 type QueueTab = (typeof QUEUE_TABS)[number];
@@ -671,7 +687,35 @@ export default defineComponent({
 			}
 		}
 
+		// Whatever made the player miss the start, the room plays, so it is asked again. If the
+		// browser wants a tap, this is also what brings up the button for it.
+		const startAgain = setInterval(() => {
+			if (
+				store.state.room.isPlaying &&
+				!mediaPlaybackBlocked.value &&
+				player.getSyncRatePlayer()?.isStopped()
+			) {
+				void applyIsPlaying(true);
+			}
+		}, START_AGAIN_MS);
+		onUnmounted(() => clearInterval(startAgain));
+
+		/** Said after a tap while the room is paused, when there is nothing to see yet. */
+		const readyNote = ref(false);
+		watch(
+			() => store.state.room.isPlaying,
+			() => {
+				readyNote.value = false;
+			},
+		);
+
 		function onClickUnblockPlayback(): void {
+			if (!store.state.room.isPlaying) {
+				// The tap itself is what the browser wanted. The room starts the movie later.
+				mediaPlaybackBlocked.value = false;
+				readyNote.value = true;
+				return;
+			}
 			player?.setPosition(truePosition.value);
 			applyIsPlaying(store.state.room.isPlaying);
 		}
@@ -685,6 +729,8 @@ export default defineComponent({
 			if (!changeTo) {
 				setVideoControlsVisibility(true);
 			} else {
+				// It plays, so whatever the browser was waiting for, it has had.
+				mediaPlaybackBlocked.value = false;
 				activateVideoControls();
 			}
 			if (changeTo === store.state.room.isPlaying) {
@@ -974,6 +1020,8 @@ export default defineComponent({
 
 			mediaPlaybackBlocked,
 			onClickUnblockPlayback,
+			playerLocked,
+			readyNote,
 			secondsToTimestamp,
 
 			roomVisibilityIcon,
