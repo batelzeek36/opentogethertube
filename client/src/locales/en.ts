@@ -207,6 +207,11 @@ export default {
 		"switch-layout": "Switch layout",
 		"default-layout": "Default layout",
 		"theater-mode": "Theater mode",
+		person: {
+			behind: "{seconds} s behind",
+			device: "plays its own copy",
+			saving: "saving, {percent}%",
+		},
 		"con-status": {
 			connecting: "Connecting...",
 			connected: "Connected",
@@ -360,6 +365,38 @@ export default {
 		"voice-slow-mode": "Slow mode: wait between turns (seconds)",
 		"voice-slow-mode-hint": "0 turns slow mode off.",
 		"voice-owner-only": "Only the room owner can change the voice rules.",
+	},
+	"device-movie": {
+		title: "Play the movie from this device",
+		devices: { phone: "phone", tablet: "tablet", computer: "computer" },
+		versions: {
+			mini: "Smallest",
+			small: "Small",
+			medium: "Medium",
+			large: "Large",
+			full: "Full size",
+		},
+		version: "{name} ({size})",
+		choose: "Play the file on my {device}",
+		"choose-again": "Choose the file again",
+		checking: "Checking the file",
+		resume: "Play from my {device} again",
+		where: "Tap it, then Choose File, then Downloads.",
+		"where-computer": "Pick the movie in your Downloads folder.",
+		forgotten: "Your {device} forgets the file when this page reloads.",
+		download: "Not downloaded yet?",
+		playing: "Playing from your {device}",
+		"playing-hint": "Play, pause and chat still follow the room.",
+		stop: "Use internet",
+		problems: {
+			unfinished:
+				"This file is {size} and should be {expected}. Let the download finish, then choose it again.",
+			"other-file": "That isn't this movie. Choose the file you downloaded from this room.",
+			"other-length":
+				"That file runs {length}, and this movie runs {expected}. Choose the file you downloaded from this room.",
+			unplayable:
+				"Your {device} couldn't play that file, so the movie comes from the internet again.",
+		},
 	},
 	voice: {
 		"silence-person": "Mute {name} on this device",

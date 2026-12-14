@@ -178,6 +178,43 @@ describe("DriftCorrector", () => {
 		});
 	});
 
+	describe("with the movie on the device", () => {
+		const local = (over: Partial<DriftInput>) => input({ onDevice: true, ...over });
+
+		it("holds the player much closer than a stream", () => {
+			expect(corrector.step(local({ drift: 0.4 })).seek).toBe(true);
+			corrector.reset();
+			expect(corrector.step(input({ drift: 0.4 })).seek).toBe(false);
+			corrector.reset();
+			expect(corrector.step(local({ drift: 0.1 })).rate).toBe(1 + ADJUST_RATE);
+		});
+
+		it("leaves a stream that can keep up exactly as it was", () => {
+			expect(corrector.step(input({ drift: 0.2, onDevice: false }))).toEqual({
+				...HOLD,
+				rate: 1,
+			});
+		});
+
+		it("goes to the very spot a paused room is on, and not again once there", () => {
+			const paused = { roomPlaying: false, canAdjustRate: false };
+			expect(corrector.step(local({ ...paused, drift: -0.4, now: 0 })).seek).toBe(true);
+			expect(corrector.step(local({ ...paused, drift: -0.4, now: 100 })).seek).toBe(false);
+			expect(corrector.step(local({ ...paused, drift: 0.01, now: 500 })).seek).toBe(false);
+			// Somebody moves the paused room.
+			expect(corrector.step(local({ ...paused, drift: 60, now: 600 })).seek).toBe(true);
+		});
+
+		it("stops trying when a player can't land on the exact spot", () => {
+			const paused = { roomPlaying: false, drift: 0.2 };
+			const seeks = Array.from(
+				{ length: 40 },
+				(_, i) => corrector.step(local({ ...paused, now: i * TICK_MS })).seek,
+			);
+			expect(seeks.filter(Boolean)).toHaveLength(3);
+		});
+	});
+
 	describe("when seeks are slow to land", () => {
 		/**
 		 * A player that takes the given time to land every seek, in a room that keeps moving. Each

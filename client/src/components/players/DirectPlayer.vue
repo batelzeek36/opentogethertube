@@ -60,6 +60,7 @@ import {
 	sourceForHeight,
 	StallWatch,
 } from "@/util/direct-quality";
+import { useDeviceMovie } from "@/util/device-movie";
 
 interface Props {
 	service: string;
@@ -90,6 +91,13 @@ const manifest = ref<CustomMediaManifest | null>(null);
 let activeSource = -1;
 let measuredSpeed: number | null = null;
 const stallWatch = new StallWatch();
+/** A copy of this movie on the device, which is played instead of any source when there is one. */
+const deviceMovie = useDeviceMovie();
+const deviceCopy = computed(() =>
+	deviceMovie.wanted.value && deviceMovie.movie.value?.room === videoUrl.value
+		? deviceMovie.movie.value
+		: null,
+);
 /** Bumped by each load, so one that was waiting on the speed check knows it was replaced. */
 let loadGeneration = 0;
 /** Undoes the "resume here" waiting on a file that was switched away from before it loaded. */
@@ -351,6 +359,13 @@ function setVideoTrack(idx: number): void {
 	if (!manifest.value || !videoElem.value) {
 		return;
 	}
+	if (deviceMovie.playing.value) {
+		// Auto is whatever is best, and nothing beats the copy on the device.
+		if (idx === -1) {
+			return;
+		}
+		deviceMovie.stop();
+	}
 	if (idx === -1) {
 		saveQualityChoice(null);
 		switchToSource(autoSource());
@@ -380,20 +395,53 @@ function startSource(idx: number): void {
 		return;
 	}
 	activeSource = idx;
+	deviceMovie.playing.value = false;
 	qualities.currentActiveQuality.value = idx;
 	stallWatch.loaded(performance.now());
 	videoElem.value.src = source.url;
 }
 
+/** Plays the copy on the device. */
+function startDeviceCopy(copy: NonNullable<typeof deviceCopy.value>): void {
+	if (!videoElem.value) {
+		return;
+	}
+	activeSource = manifest.value?.sources.findIndex(s => s.url === copy.version.url) ?? -1;
+	deviceMovie.playing.value = true;
+	qualities.currentActiveQuality.value = activeSource === -1 ? null : activeSource;
+	videoElem.value.src = copy.url;
+}
+
+/** Plays the movie from the internet, at the size this viewer is set to. */
+function startStream(): void {
+	if (!manifest.value) {
+		deviceMovie.playing.value = false;
+		if (videoElem.value) {
+			videoElem.value.src = videoUrl.value;
+		}
+		return;
+	}
+	const chosen = qualities.currentVideoTrack.value;
+	startSource(chosen === -1 ? autoSource() : chosen);
+}
+
 /** Moves to another size of the same video, carrying on from the same spot. */
 function switchToSource(idx: number): void {
+	if (idx === activeSource && !deviceMovie.playing.value) {
+		return;
+	}
+	carryOnWith(() => startSource(idx));
+}
+
+/** Swaps the file under the player, carrying on from the same spot. */
+function carryOnWith(setSource: () => void): void {
 	const video = videoElem.value;
-	if (!video || idx === activeSource) {
+	if (!video) {
 		return;
 	}
 	const resumeAt = video.currentTime;
 	const wasPlaying = !video.paused;
-	startSource(idx);
+	setSource();
 	video.load();
 	pendingResume?.abort();
 	pendingResume = new AbortController();
@@ -405,7 +453,9 @@ function switchToSource(idx: number): void {
 			video.currentTime = resumeAt;
 			if (wasPlaying) {
 				video.play().catch(e => {
-					console.error("DirectPlayer: error resuming after quality switch:", e);
+					console.error("DirectPlayer: error resuming after switching files:", e);
+					// The room puts up its Play button when a browser wants a tap first.
+					emit("paused");
 				});
 			}
 		},
@@ -415,7 +465,7 @@ function switchToSource(idx: number): void {
 
 /** Moves to the next size down if this viewer is on Auto and there is one. */
 function stepDownIfOnAuto(): boolean {
-	if (!manifest.value || qualities.currentVideoTrack.value !== -1) {
+	if (deviceMovie.playing.value || !manifest.value || qualities.currentVideoTrack.value !== -1) {
 		return false;
 	}
 	const lower = nextLowerSource(manifest.value.sources, activeSource);
@@ -505,6 +555,10 @@ function canAdjustRate(): boolean {
 	return !!video && !video.paused && !video.ended && isSettled();
 }
 
+function isOnDevice(): boolean {
+	return deviceMovie.playing.value;
+}
+
 function noteSyncTrouble(): void {
 	stepDownIfOnAuto();
 }
@@ -550,21 +604,30 @@ async function loadVideoSource() {
 			emit("error");
 			return;
 		}
-		const chosenHeight = sources.length > 1 ? loadQualityChoice() : null;
+		// With a copy on the device there is nothing to choose, and no speed to measure for it.
+		const chosenHeight = sources.length > 1 && !deviceCopy.value ? loadQualityChoice() : null;
 		const onAuto = chosenHeight === null;
-		if (onAuto && sources.length > 1) {
+		if (onAuto && sources.length > 1 && !deviceCopy.value) {
 			measuredSpeed = await findSpeed(sources[0].url);
 		}
 		if (generation !== loadGeneration || !videoElem.value) {
 			return;
 		}
 		const start = onAuto ? autoSource() : sourceForHeight(sources, chosenHeight);
-		startSource(start);
+		if (deviceCopy.value) {
+			startDeviceCopy(deviceCopy.value);
+		} else {
+			startSource(start);
+		}
 
 		qualities.videoTracks.value = getVideoTracks();
 		qualities.currentVideoTrack.value = onAuto ? -1 : start;
 	} else {
-		videoElem.value.src = videoUrl.value;
+		if (deviceCopy.value) {
+			startDeviceCopy(deviceCopy.value);
+		} else {
+			startStream();
+		}
 
 		qualities.videoTracks.value = [];
 		qualities.currentVideoTrack.value = -1;
@@ -595,6 +658,10 @@ async function loadVideoSource() {
 }
 
 function onCanPlay() {
+	if (videoElem.value?.videoWidth === 0 && deviceMovie.playing.value) {
+		deviceMovie.failed();
+		return;
+	}
 	if (videoElem.value?.videoWidth === 0) {
 		// A browser that can't decode a file's picture may still play its sound, with no error.
 		stepDownIfOnAuto();
@@ -643,6 +710,10 @@ function onEnd() {
 
 function onError(err: Event) {
 	console.error("DirectPlayer: error:", err);
+	if (deviceMovie.playing.value) {
+		deviceMovie.failed();
+		return;
+	}
 	if (!stepDownIfOnAuto()) {
 		emit("error");
 	}
@@ -656,6 +727,27 @@ onBeforeUnmount(() => {
 	destroyJassub();
 	loadGeneration += 1;
 	pendingResume?.abort();
+	deviceMovie.playing.value = false;
+});
+
+watch(deviceCopy, async (copy, previous) => {
+	// While a video is loading, the load itself picks up the copy.
+	if (!videoElem.value?.src || copy?.url === previous?.url) {
+		return;
+	}
+	if (copy) {
+		carryOnWith(() => startDeviceCopy(copy));
+		qualities.currentVideoTrack.value = -1;
+		return;
+	}
+	if (deviceMovie.playing.value) {
+		if (manifest.value && measuredSpeed === null) {
+			measuredSpeed = await findSpeed(manifest.value.sources[0].url);
+		}
+		if (deviceMovie.playing.value && !deviceCopy.value) {
+			carryOnWith(startStream);
+		}
+	}
 });
 
 watch([videoUrl, subtitleUrl], () => {
@@ -686,6 +778,7 @@ defineExpose({
 	isSettled,
 	canAdjustRate,
 	noteSyncTrouble,
+	isOnDevice,
 	setAudioBoost,
 } satisfies MediaPlayerWithCaptions & MediaPlayerWithPlaybackRate & MediaPlayerWithAudioBoost & MediaPlayerWithQuality & MediaPlayerWithSyncRate);
 </script>

@@ -191,6 +191,16 @@ const CustomMediaSourceSchema = z.object({
 		.optional(),
 });
 
+/** A file people can save to a device and play from there, which no player has to be able to stream. */
+const CustomMediaDownloadSchema = z.object({
+	url: z.string().url("download url must be a valid URL"),
+	quality: z
+		.number({ invalid_type_error: "quality must be a number" })
+		.positive("quality must be positive")
+		.finite("quality must be finite"),
+	name: z.enum(["mini", "small", "medium", "large", "full"]).optional(),
+});
+
 // const CustomMediaAudioTrackSchema = z.object({
 // 	label: z.string().min(1, "label must not be empty"),
 // 	language: z
@@ -233,6 +243,8 @@ export const CustomMediaManifestSchema = z.object({
 	live: z.boolean().optional().default(false),
 	thumbnail: z.string().url("thumbnail must be a valid URL").optional(),
 	sources: z.array(CustomMediaSourceSchema).min(1, "at least one source is required"),
+	/** Offered for saving only, on top of the sources, and never streamed. */
+	downloads: z.array(CustomMediaDownloadSchema).optional(),
 	// audioTracks: z.array(CustomMediaAudioTrackSchema).optional(),
 	textTracks: z.array(CustomMediaTextTrackSchema).optional(),
 });

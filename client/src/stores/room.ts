@@ -7,6 +7,7 @@ import type { ServerMessageSync } from "ott-common/models/messages";
 import { deserializeMap, deserializeSet } from "ott-common/serialize";
 import type { FullOTTStoreState } from "@/store";
 import { VOICE_RULE_DEFAULTS } from "ott-common/models/voice";
+import { roomClock } from "@/util/room-clock";
 
 export interface RoomState {
 	name: string;
@@ -22,7 +23,10 @@ export interface RoomState {
 	playbackSpeed: number;
 	hasOwner: boolean;
 	voteCounts?: Map<string, number>;
+	/** When, on this device's clock, the movie was at playbackPosition. */
 	playbackStartTime: Dayjs | undefined;
+	/** The same moment on the server's clock, if the server said. */
+	playbackAt: number | null;
 	videoSegments?: {
 		startTime: number;
 		endTime: number;
@@ -55,6 +59,7 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 		hasOwner: false,
 		voteCounts: undefined,
 		playbackStartTime: undefined,
+		playbackAt: null,
 		grants: new Grants(),
 		prevQueue: null,
 		enableVoteSkip: false,
@@ -144,6 +149,13 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 			if ("currentSource" in message) {
 				this.commit("PLAYBACK_BUFFER_RESET");
 			}
+			if (message.playbackPosition !== undefined) {
+				stateupdate.playbackAt = message.at ?? null;
+				const startedAt = message.at === undefined ? null : roomClock.toLocal(message.at);
+				if (startedAt !== null) {
+					stateupdate.playbackStartTime = dayjs(startedAt);
+				}
+			}
 			if (message.voteCounts) {
 				stateupdate.voteCounts = deserializeMap(message.voteCounts);
 			}
@@ -154,6 +166,14 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 				stateupdate.votesToSkip = deserializeSet(message.votesToSkip);
 			}
 			context.commit("SYNC", stateupdate);
+		},
+		/** The clock got more exact, so what the last message said happened at another moment. */
+		retime(context) {
+			const { playbackAt } = context.state;
+			const startedAt = playbackAt === null ? null : roomClock.toLocal(playbackAt);
+			if (startedAt !== null) {
+				context.commit("SYNC", { playbackStartTime: dayjs(startedAt) });
+			}
 		},
 	},
 };

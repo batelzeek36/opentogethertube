@@ -102,6 +102,8 @@ export interface MediaPlayerWithSyncRate extends MediaPlayer {
 	canAdjustRate(): boolean;
 	/** Seeking isn't keeping this player with the room, so it should ask less of itself if it can. */
 	noteSyncTrouble(): void;
+	/** The movie comes from a file on the device, so jumps land at once and cost nothing. */
+	isOnDevice(): boolean;
 }
 
 export interface MediaPlayerWithQuality extends MediaPlayer {

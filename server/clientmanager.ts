@@ -28,6 +28,7 @@ import { Gauge } from "prom-client";
 import { replacer } from "ott-common/serialize.js";
 import { type Client, ClientJoinStatus, DirectClient, BalancerClient } from "./client.js";
 import { parseClientRequest, isPlayerStatus } from "./client-requests.js";
+import { parsePlaybackReport } from "ott-common/models/playback.js";
 import {
 	type BalancerConnection,
 	type MsgB2M,
@@ -166,7 +167,7 @@ async function onClientAuth(client: Client, token: AuthToken, session: SessionIn
 
 	// full sync
 	const syncMsg = Object.assign(
-		{ action: "sync" },
+		{ action: "sync", at: Date.now() },
 		room.syncableState(),
 	) as unknown as ServerMessageSync;
 	client.send(syncMsg);
@@ -235,6 +236,20 @@ async function onClientMessage(client: Client, msg: ClientMessage) {
 			await makeRoomRequest(client, {
 				type: RoomRequestType.UpdateUser,
 				info: { id: client.id, device: msg.device },
+			});
+		} else if (msg.action === "clock") {
+			if (Number.isFinite(msg.sent)) {
+				client.send({ action: "clock", sent: msg.sent, server: Date.now() });
+			}
+		} else if (msg.action === "playback") {
+			const playback = parsePlaybackReport(msg.report);
+			if (!playback) {
+				log.debug(`Ignoring an unreadable playback report from client ${client.id}`);
+				return;
+			}
+			await makeRoomRequest(client, {
+				type: RoomRequestType.UpdateUser,
+				info: { id: client.id, playback },
 			});
 		} else if (msg.action === "req") {
 			const request = parseClientRequest(msg.request);

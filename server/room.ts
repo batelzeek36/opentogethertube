@@ -1,5 +1,6 @@
 import permissions, { type GrantMask, Grants } from "ott-common/permissions.js";
 import { isDeviceType, type DeviceType } from "ott-common/models/device.js";
+import type { PlaybackReport } from "ott-common/models/playback.js";
 import { isReaction } from "ott-common/models/reactions.js";
 import { VOICE_RULE_DEFAULTS } from "ott-common/models/voice.js";
 import { VoiceRulesSchema } from "ott-common/models/zod-schemas.js";
@@ -116,6 +117,14 @@ export type {
 /** Each client can send a reaction at most this often, so held taps cannot flood a room. */
 const REACTION_MIN_INTERVAL_MS = 120;
 
+/** Changing any of these changes where the movie is, or whether it is moving. */
+const POSITION_PROPS: readonly (keyof RoomStateSyncable)[] = [
+	"isPlaying",
+	"playbackPosition",
+	"playbackSpeed",
+	"currentSource",
+];
+
 /**
  * Represents a User from the Room's perspective.
  */
@@ -127,6 +136,7 @@ export class RoomUser {
 	user: User | null;
 	playerStatus: PlayerStatus = PlayerStatus.none;
 	device?: DeviceType;
+	playback?: PlaybackReport;
 
 	constructor(id: ClientId, token: AuthToken) {
 		this.id = id;
@@ -160,6 +170,9 @@ export class RoomUser {
 		}
 		if (info.status) {
 			this.playerStatus = info.status;
+		}
+		if (info.playback) {
+			this.playback = info.playback;
 		}
 	}
 }
@@ -493,6 +506,7 @@ export class Room implements RoomState {
 				status: user.playerStatus,
 				role: this.getRole(user),
 				device: user.device,
+				playback: user.playback,
 			};
 			infos.push(info);
 		}
@@ -912,6 +926,12 @@ export class Room implements RoomState {
 		const isAnyDirtyStorable = dirtyProps.some(prop => storableProps.includes(prop as any));
 
 		msg = Object.assign(msg, _.pick(state, dirtyProps));
+		// Starting and stopping say where in the movie that happened, and when, so that a client the
+		// message takes long to reach knows how far the room has moved on since.
+		if (POSITION_PROPS.some(prop => this._dirty.has(prop))) {
+			msg.playbackPosition = state.playbackPosition;
+			msg.at = Date.now();
+		}
 		if (isAnyDirtyStorable) {
 			await this.saveStateToRedisDebounced();
 		}
@@ -1389,7 +1409,11 @@ export class Room implements RoomState {
 		this.log.info(`${user.username} joined the room`);
 		await this.publishRoomEvent(request, context);
 		// HACK: force the client to receive the correct playback position
-		await this.publish({ action: "sync", playbackPosition: this.realPlaybackPosition });
+		await this.publish({
+			action: "sync",
+			playbackPosition: this.realPlaybackPosition,
+			at: Date.now(),
+		});
 		await this.syncUser(this.getUserInfo(user.id));
 		this.voice.publishState();
 		this.chatReactions.sendAllTo(user.id);

@@ -130,6 +130,7 @@
 				</div>
 			</div>
 			<div class="my-2.5">
+				<DeviceMoviePanel />
 				<VoicePanel />
 				<RestoreQueue />
 				<VoteSkip />
@@ -320,6 +321,7 @@ import MovieOnlyButton from "@/components/MovieOnlyButton.vue";
 import MovieOnlyLayer from "@/components/MovieOnlyLayer.vue";
 import ReactionOverlay from "@/components/ReactionOverlay.vue";
 import VoicePanel from "@/components/VoicePanel.vue";
+import DeviceMoviePanel from "@/components/DeviceMoviePanel.vue";
 import VoiceTalkButton from "@/components/VoiceTalkButton.vue";
 import { provideVoice } from "@/voice/session";
 import UserList from "@/components/UserList.vue";
@@ -350,7 +352,7 @@ import { secondsToTimestamp } from "@/util/timestamp";
 import { useCaptions, useMediaPlayer, useVolume } from "@/components/composables";
 import { useGrants } from "@/components/composables/grants";
 import { isOfficialSite } from "@/util/misc";
-import { DriftCorrector } from "@/util/drift-correction";
+import { useRoomSync } from "@/components/composables/room-sync";
 import { playbackToggleGate, releaseFocusedButton } from "@/util/playback-toggle";
 import { Visibility } from "ott-common/models/types";
 
@@ -372,6 +374,7 @@ export default defineComponent({
 		ReactionBar,
 		ReactionOverlay,
 		VoicePanel,
+		DeviceMoviePanel,
 		VoiceTalkButton,
 		AddPreview,
 		UserList,
@@ -498,51 +501,6 @@ export default defineComponent({
 				clearInterval(iTimestampUpdater.value);
 			}
 		});
-
-		const driftCorrector = new DriftCorrector();
-
-		async function followRoomPosition(newPosition: number) {
-			if (!player.isPlayerPresent()) {
-				return;
-			}
-			const currentTime = await player.getPosition();
-
-			const drift = newPosition - currentTime;
-			if (isNaN(drift)) {
-				console.error("player diff is NaN, this is a bug", newPosition, currentTime);
-				return;
-			}
-			const syncRatePlayer = player.getSyncRatePlayer();
-			if (!syncRatePlayer) {
-				if (Math.abs(drift) > 1 && !mediaPlaybackBlocked.value) {
-					player.setPosition(newPosition);
-				}
-				return;
-			}
-			const { seek, rate, lead, struggling } = driftCorrector.step({
-				drift,
-				roomSpeed: store.state.room.playbackSpeed,
-				roomPlaying: store.state.room.isPlaying,
-				blocked: mediaPlaybackBlocked.value,
-				settled: syncRatePlayer.isSettled(),
-				canAdjustRate: syncRatePlayer.canAdjustRate(),
-				now: performance.now(),
-			});
-			syncRatePlayer.setSyncRate(rate);
-			if (seek) {
-				const end = store.state.room.currentSource?.length ?? Number.POSITIVE_INFINITY;
-				player.setPosition(Math.min(newPosition + lead, end));
-			}
-			if (struggling) {
-				syncRatePlayer.noteSyncTrouble();
-			}
-		}
-
-		watch(truePosition, followRoomPosition);
-		watch(
-			() => store.state.room.currentSource,
-			() => driftCorrector.reset(),
-		);
 
 		// connection status
 		const isConnected = computed(() => connection.connected);
@@ -680,11 +638,7 @@ export default defineComponent({
 		// to interact with the page before playback can start. This is because browsers block autoplaying videos.
 		const mediaPlaybackBlocked = ref(false);
 
-		// The position stops changing when the room pauses, and the player must not stay off speed.
-		watch(
-			() => [store.state.room.isPlaying, mediaPlaybackBlocked.value],
-			() => followRoomPosition(truePosition.value),
-		);
+		useRoomSync({ player, truePosition, blocked: mediaPlaybackBlocked });
 
 		async function applyIsPlaying(playing: boolean): Promise<void> {
 			await waitForPlayer();
