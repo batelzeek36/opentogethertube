@@ -33,14 +33,15 @@ const STREAM_LIMITS: Limits = {
 	adjustUntil: ADJUST_UNTIL_SECONDS,
 };
 /**
- * A movie that is on the device lands a jump at once and throws nothing away by jumping, so it can be
- * held much closer to the room.
+ * A movie on the device never runs dry, so it doesn't fall behind by itself. What looks like a gap is
+ * mostly a message that took long on a bad line, and jumping for that is what people see as lag. So
+ * it is only eased back, and jumped when the gap is one that easing would take a minute for.
  */
-export const DEVICE_LIMITS: Limits = { seekAbove: 0.35, adjustFrom: 0.08, adjustUntil: 0.03 };
+export const DEVICE_LIMITS: Limits = { seekAbove: 3, adjustFrom: 0.2, adjustUntil: 0.04 };
 /** A paused movie that is on the device is put on the very frame the room stopped at. */
 export const DEVICE_PAUSED_OFF_SECONDS = 0.05;
-/** Not every player can land on any exact spot. After this many tries it is as close as it gets. */
-export const DEVICE_PAUSED_TRIES = 3;
+/** One jump per pause. A player that can't land on the exact spot is as close as it gets. */
+export const DEVICE_PAUSED_TRIES = 1;
 export const DEVICE_PAUSED_INTERVAL_MS = 400;
 
 export interface DriftInput {
