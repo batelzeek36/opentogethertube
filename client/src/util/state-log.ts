@@ -5,6 +5,8 @@
  */
 const SEND_EVERY_MS = 5000;
 const KEEP_MOST = 200;
+const SYSTEM = /(?:iPhone OS|CPU OS|Android|Mac OS X|Windows NT) [\d_.]+/;
+const BROWSER = /(?:Version|Firefox|Chrome|CriOS)\/[\d.]+/;
 
 type Facts = Record<string, string | number | boolean | null | undefined>;
 
@@ -18,9 +20,8 @@ let timer: ReturnType<typeof setInterval> | null = null;
 /** The phone's system and browser by number, as the bugs differ from one to the next. */
 function system(): string {
 	const agent = navigator.userAgent;
-	const os =
-		/(?:iPhone OS|CPU OS|Android|Mac OS X|Windows NT) [\d_.]+/.exec(agent)?.[0] ?? "other";
-	const browser = /(?:Version|Firefox|Chrome|CriOS)\/[\d.]+/.exec(agent)?.[0] ?? "";
+	const os = SYSTEM.exec(agent)?.[0] ?? "other";
+	const browser = BROWSER.exec(agent)?.[0] ?? "";
 	return `${os} ${browser}`.trim();
 }
 

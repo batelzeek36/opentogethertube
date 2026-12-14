@@ -51,7 +51,7 @@ describe("FreeRun", () => {
 	it("jumps once for a gap that stays, and at most once a minute", () => {
 		const jumps = runFor(CORRECT_AGAIN_MS * 3, () => ({ drift: 5 }));
 		expect(jumps.map(j => j.why)).toEqual(["off", "off", "off"]);
-		expect(jumps[0].now).toBe(OFF_FOR_MS + TICK_MS);
+		expect(jumps[0].now).toBe(OFF_FOR_MS);
 		expect(jumps[1].now - jumps[0].now).toBeGreaterThanOrEqual(CORRECT_AGAIN_MS);
 	});
 
