@@ -11,7 +11,7 @@ import { fileSize, versionName } from "@/util/movie-size";
 const ROOM = { url: "https://films.test/secret/Boogie-Nights-1997.json", length: 9333 };
 const at = (file: string) => `https://films.test/secret/${file}`;
 const versions: MovieVersion[] = [
-	{ url: at("Boogie-Nights-1997-mini.mp4"), height: 360, name: "mini", bytes: 390 },
+	{ url: at("Boogie-Nights-1997-240p.mp4"), height: 240, name: "mini", bytes: 190 },
 	{ url: at("Boogie-Nights-1997-360p.mp4"), height: 360, name: "small", bytes: 686 },
 	{ url: at("Boogie-Nights-1997-480p.mp4"), height: 480, name: "medium", bytes: 1165 },
 ];
@@ -45,7 +45,7 @@ beforeEach(() => {
 
 describe("matchFile", () => {
 	it.each([
-		[390, "mini"],
+		[190, "mini"],
 		[686, "small"],
 		[1165, "medium"],
 	])("knows the %d byte file as %s, whatever it is called", (size, name) => {
@@ -58,6 +58,16 @@ describe("matchFile", () => {
 		expect(matchFile({ size: 400, name: "Boogie Nights (small).mp4" }, versions)).toEqual({
 			problem: { kind: "unfinished", bytes: 400, expected: 686 },
 		});
+	});
+
+	it("tells from its name which size an unfinished file was going to be", () => {
+		const expected = (name: string) =>
+			(matchFile({ size: 40, name }, versions) as { problem: { expected: number } }).problem
+				.expected;
+		expect(expected("Boogie Nights (small) 2.mp4")).toBe(686);
+		expect(expected("Boogie Nights (medium).mp4")).toBe(1165);
+		expect(expected("Boogie Nights (240p).mp4")).toBe(190);
+		expect(expected("Boogie Nights.mp4")).toBe(190);
 	});
 
 	it.each([
@@ -139,7 +149,7 @@ describe("picking a file", () => {
 
 	it("lets the exact size settle it when the browser can't tell the length", async () => {
 		opens = "broken";
-		expect(await device.pick(file(390), ROOM, versions)).toBe(true);
+		expect(await device.pick(file(190), ROOM, versions)).toBe(true);
 	});
 
 	it("goes by the length alone when the sizes are unknown", async () => {
@@ -175,7 +185,7 @@ describe("picking a file", () => {
 
 describe("movie sizes", () => {
 	it.each([
-		[272, "small"],
+		[240, "mini"],
 		[360, "small"],
 		[480, "medium"],
 		[720, "large"],

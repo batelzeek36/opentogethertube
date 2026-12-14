@@ -4,7 +4,7 @@
  */
 import { computed, ref, shallowRef } from "vue";
 import type { CustomMediaManifest } from "ott-common/models/zod-schemas.js";
-import { type VersionName, versionName } from "./movie-size";
+import { isNamedAs, type VersionName, versionName } from "./movie-size";
 
 /** One size of the movie, as the room offers it. */
 export interface MovieVersion {
@@ -115,7 +115,9 @@ export function matchFile(
 	}
 	// Only a file that calls itself one of these can be an unfinished one of these.
 	const title = nameInUrl(versions[0].url).split("-")[0].toLowerCase();
-	const larger = known.find(v => (v.bytes ?? 0) > file.size);
+	const larger =
+		known.find(v => isNamedAs(file.name, v.name) && (v.bytes ?? 0) > file.size) ??
+		known.find(v => (v.bytes ?? 0) > file.size);
 	if (larger?.bytes && title && file.name.toLowerCase().includes(title)) {
 		return { problem: { kind: "unfinished", bytes: file.size, expected: larger.bytes } };
 	}
@@ -167,7 +169,9 @@ async function pick(
 		problem.value = match.problem;
 		return false;
 	}
-	const url = URL.createObjectURL(file);
+	// A phone can hand over a download without saying it is a video, and then won't play it as one.
+	const typed = file.type.startsWith("video/") ? file : file.slice(0, file.size, "video/mp4");
+	const url = URL.createObjectURL(typed);
 	const seconds = await lengthOf(url);
 	const sameLength =
 		seconds !== null && Math.abs(seconds - room.length) <= LENGTH_TOLERANCE_SECONDS;
