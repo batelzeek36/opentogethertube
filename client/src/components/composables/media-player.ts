@@ -110,6 +110,8 @@ export interface MediaPlayerWithSyncRate extends MediaPlayer {
 	hasMovie(): boolean;
 	/** Knows its movie and isn't in the middle of a jump. It may not have begun to play yet. */
 	hasLanded(): boolean;
+	/** How long the last jump took to land, in seconds, or null before the first. */
+	landingSeconds(): number | null;
 	/** What the player is doing, for the state log. */
 	describe(): Record<string, string | number | boolean | null>;
 	/** The connection is too slow to load the movie much faster than it plays. */

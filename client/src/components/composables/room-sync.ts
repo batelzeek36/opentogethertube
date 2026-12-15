@@ -1,11 +1,13 @@
 import { onUnmounted, type Ref, ref, watch } from "vue";
 import type { PlaybackReport } from "ott-common/models/playback";
+import { calculateCurrentPosition } from "ott-common/timestamp";
 import type { MediaPlayerV2, MediaPlayerWithSyncRate } from "./media-player";
 import { useConnection } from "@/plugins/connection";
 import { useStore } from "@/store";
 import { DriftCorrector } from "@/util/drift-correction";
 import { FreeRun } from "@/util/free-run";
 import { type PatientState, PatientSync } from "@/util/patient-sync";
+import { roomClock } from "@/util/room-clock";
 import { useRoomApi } from "@/util/roomapi";
 import { noteState, startStateLog, stopStateLog } from "@/util/state-log";
 
@@ -42,11 +44,29 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 	/** Whole seconds behind the room, 0 when in step. */
 	const behind = ref(0);
 
-	async function follow(roomPosition: number): Promise<void> {
+	/** Where the room is at this very moment. The position shown on screen is up to a tick old. */
+	function roomNow(): number {
+		const { currentSource, isPlaying, playbackPosition, playbackSpeed, playbackStartTime } =
+			store.state.room;
+		if (!currentSource) {
+			return 0;
+		}
+		return isPlaying
+			? calculateCurrentPosition(
+					playbackStartTime,
+					new Date(),
+					playbackPosition,
+					playbackSpeed,
+				)
+			: playbackPosition;
+	}
+
+	async function follow(): Promise<void> {
 		if (!player.isPlayerPresent()) {
 			return;
 		}
 		const currentTime = await player.getPosition();
+		const roomPosition = roomNow();
 		const drift = roomPosition - currentTime;
 		if (Number.isNaN(drift)) {
 			console.error("player diff is NaN, this is a bug", roomPosition, currentTime);
@@ -118,6 +138,8 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 			landed: syncRatePlayer.hasLanded(),
 			running: syncRatePlayer.canAdjustRate(),
 			blocked: blocked.value,
+			messageDelay: roomClock.messageSeconds(),
+			landingTime: syncRatePlayer.landingSeconds(),
 			now: performance.now(),
 		});
 		if (jump) {
@@ -151,21 +173,23 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 		}
 	}
 
-	watch(truePosition, follow);
+	watch(truePosition, () => follow());
 	// The position stops changing when the room pauses, and the player must not stay off speed.
 	watch(
 		() => [store.state.room.isPlaying, blocked.value],
-		() => follow(truePosition.value),
+		() => follow(),
 	);
-	watch(
-		() => store.state.room.currentSource,
-		() => {
-			corrector.reset();
-			patient.reset();
-			freeRun.reset();
-			jumpsFail = false;
-		},
-	);
+	// By name: a reconnect brings the same movie as a new object, and that changes nothing here.
+	const movieId = () => {
+		const source = store.state.room.currentSource;
+		return source ? `${source.service}:${source.id}` : null;
+	};
+	watch(movieId, () => {
+		corrector.reset();
+		patient.reset();
+		freeRun.reset();
+		jumpsFail = false;
+	});
 	// Streaming or from a file on the device: what was learned about one says nothing of the other.
 	watch(
 		() => player.getSyncRatePlayer()?.isOnDevice(),
@@ -181,7 +205,7 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 	// the device has one thing left to do then: go to where it starts best from.
 	const pausedCheck = setInterval(() => {
 		if (!store.state.room.isPlaying && player.getSyncRatePlayer()?.isOnDevice()) {
-			void follow(truePosition.value);
+			void follow();
 		}
 	}, PAUSED_CHECK_MS);
 
@@ -211,8 +235,9 @@ export function useRoomSync({ player, truePosition, blocked, saving }: RoomSyncO
 	const reporting = setInterval(report, REPORT_EVERY_MS);
 
 	watch(
-		() => store.state.room.currentSource,
-		source => {
+		movieId,
+		() => {
+			const source = store.state.room.currentSource;
 			const url = source?.service === "direct" ? (source.src_url ?? source.id) : null;
 			if (url) {
 				startStateLog(url, () => ({

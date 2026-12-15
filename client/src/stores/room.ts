@@ -56,11 +56,23 @@ const MOVED_FROM_SECONDS_UNTIMED = 4;
 export function wasMoved(
 	room: Pick<
 		RoomState,
-		"playbackAt" | "playbackPosition" | "playbackSpeed" | "playbackStartTime" | "isPlaying"
+		| "playbackAt"
+		| "playbackPosition"
+		| "playbackSpeed"
+		| "playbackStartTime"
+		| "isPlaying"
+		| "currentSource"
 	>,
 	message: Pick<ServerMessageSync, "playbackPosition" | "at" | "currentSource">,
 ): boolean {
-	if (message.playbackPosition === undefined || message.currentSource !== undefined) {
+	if (message.playbackPosition === undefined) {
+		return false;
+	}
+	// A reconnect brings everything anew, the same movie too. Only another one starts over.
+	if (
+		message.currentSource !== undefined &&
+		message.currentSource?.id !== room.currentSource?.id
+	) {
 		return false;
 	}
 	const timed = message.at !== undefined && room.playbackAt !== null;
@@ -110,6 +122,10 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 	actions: {
 		sync(context, message: ServerMessageSync) {
 			const stateupdate: Partial<RoomState> = {};
+			// Before anything below changes what the room was like.
+			if (wasMoved(this.state.room, message)) {
+				stateupdate.moves = this.state.room.moves + 1;
+			}
 			if ("name" in message) {
 				stateupdate.name = message.name;
 			}
@@ -182,9 +198,6 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 				this.commit("PLAYBACK_BUFFER_RESET");
 			}
 			if (message.playbackPosition !== undefined) {
-				if (wasMoved(this.state.room, message)) {
-					stateupdate.moves = this.state.room.moves + 1;
-				}
 				stateupdate.playbackAt = message.at ?? null;
 				const startedAt = message.at === undefined ? null : roomClock.toLocal(message.at);
 				if (startedAt !== null) {

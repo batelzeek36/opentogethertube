@@ -10,6 +10,7 @@
 			@pause="onPaused"
 			@play="onWaiting"
 			@waiting="onVideoWaiting"
+			@seeked="onLanded"
 			@stalled="onBuffering"
 			@loadstart="onBuffering"
 			@progress="onProgress"
@@ -322,11 +323,27 @@ function getPosition() {
 	return videoElem.value.currentTime;
 }
 
+let jumpedAt: number | null = null;
+let lastLanding: number | null = null;
+
+function onLanded() {
+	if (jumpedAt !== null) {
+		lastLanding = (performance.now() - jumpedAt) / 1000;
+		jumpedAt = null;
+		noteState("landed", { took: Math.round(lastLanding * 100) / 100 });
+	}
+}
+
+function landingSeconds(): number | null {
+	return lastLanding;
+}
+
 function setPosition(position: number) {
 	if (!videoElem.value) {
 		console.error("player not ready");
 		return;
 	}
+	jumpedAt = performance.now();
 	videoElem.value.currentTime = position;
 }
 
@@ -968,6 +985,7 @@ defineExpose({
 	isStopped,
 	hasMovie,
 	hasLanded,
+	landingSeconds,
 	describe,
 	isOnSlowLine,
 	loadedFrom,

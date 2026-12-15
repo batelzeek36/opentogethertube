@@ -212,6 +212,12 @@ const saved = useSavedMovie();
 const input = useTemplateRef<HTMLInputElement>("input");
 saved.followPosition(() => props.position);
 
+/**
+ * Saving inside the page is built but not yet proven on a bad line, so it isn't offered yet. Picking
+ * a downloaded file is.
+ */
+const SAVING_OFFERED = false;
+
 /** Larger sizes would fill a phone for a picture its screen can't show. */
 const PHONE_MAX_HEIGHT = 500;
 const COMPUTER_MAX_HEIGHT = 1100;
@@ -259,6 +265,7 @@ const asksForFile = computed(() => !!room.value && deviceMovie.asksFor(room.valu
 const savable = computed(() =>
 	versions.value.filter(
 		v =>
+			SAVING_OFFERED &&
 			v.bytes !== null &&
 			v.height > 0 &&
 			v.height <= (deviceType === "computer" ? COMPUTER_MAX_HEIGHT : PHONE_MAX_HEIGHT) &&

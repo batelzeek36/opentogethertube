@@ -89,6 +89,14 @@ describe("FreeRun", () => {
 		expect(pause(20_000)?.lead).toBeCloseTo(0.8);
 	});
 
+	it("aims by what was measured before it has learned anything", () => {
+		const known = { messageDelay: 0.4, landingTime: 1.5 };
+		expect(run.step(input({ ...known, roomPlaying: false, drift: -1 }))?.lead).toBeCloseTo(0.5);
+		expect(run.step(input({ ...known, moves: 1, drift: 500, now: 250 }))?.lead).toBeCloseTo(
+			1.5,
+		);
+	});
+
 	it("learns how long a jump takes to land, and aims ahead by it", () => {
 		expect(run.step(input({ moves: 1, drift: 500, now: 1000 }))?.lead).toBeCloseTo(0.3);
 		runFor(6000, () => ({ moves: 1, drift: 1.2 }), 1250);

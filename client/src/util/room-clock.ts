@@ -50,6 +50,15 @@ export class RoomClock {
 		return true;
 	}
 
+	/** How long a message from the server usually takes, in seconds, or null if unknown. */
+	messageSeconds(): number | null {
+		if (this.trips.length === 0) {
+			return null;
+		}
+		const sorted = this.trips.map(t => t.roundTrip).sort((a, b) => a - b);
+		return sorted[sorted.length >> 1] / 2000;
+	}
+
 	/** When the given server time was on this device's clock, or null if that isn't known yet. */
 	toLocal(serverTime: number): number | null {
 		return this.offset === null ? null : serverTime - this.offset;
