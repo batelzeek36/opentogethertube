@@ -73,6 +73,11 @@ export function pickAutoSource(
 	if (speedBitsPerSecond === null) {
 		return sourceForHeight(sources, Math.min(deviceMaxQuality, UNKNOWN_SPEED_MAX_QUALITY));
 	}
+	// A slow reading on a plane or in a hotel runs high as often as not, and the next size up is
+	// what stalls there. Such a line gets the airplane size.
+	if (speedBitsPerSecond < SLOW_BITS_PER_SECOND) {
+		return sourceForHeight(sources, Math.min(deviceMaxQuality, PLANE_MAX_QUALITY));
+	}
 	let best = -1;
 	sources.forEach((s, i) => {
 		const fits = peakBitsPerSecond(s) * SPEED_HEADROOM <= speedBitsPerSecond;
