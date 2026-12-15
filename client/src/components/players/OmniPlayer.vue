@@ -433,7 +433,11 @@ async function onBufferSpans(spans: TimeRanges) {
 		  )
 		: store.state.room.playbackPosition;
 	const isInSpans = isInTimeRanges(spans, position);
-	showBufferWarning.value = !isInSpans;
+	// A movie on the device has nothing to load, whatever its player says is loaded.
+	const syncPlayer = controls.getSyncRatePlayer();
+	// A slow line has its own, quieter line about this, from the room's sync.
+	showBufferWarning.value =
+		!isInSpans && !syncPlayer?.isOnDevice() && !syncPlayer?.isOnSlowLine();
 }
 
 const showBufferWarning = ref(false);

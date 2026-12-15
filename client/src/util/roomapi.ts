@@ -3,6 +3,7 @@ import { type ClientMessageNotify, RoomRequestType } from "ott-common/models/mes
 import type { ClientId, Role } from "ott-common/models/types";
 import type { VideoId } from "ott-common/models/video";
 import type { DeviceType } from "ott-common/models/device";
+import type { PlaybackReport } from "ott-common/models/playback";
 import type { ChatMessageId, Reaction } from "ott-common/models/reactions";
 
 export function useRoomApi(connection: OttRoomConnection) {
@@ -108,6 +109,11 @@ class RoomApi {
 	/** Say what kind of device this is. Nothing about the browser or the device itself is sent. */
 	reportDevice(device: DeviceType) {
 		this.connection.send({ action: "device", device });
+	}
+
+	/** Say how this player is doing, so people can see who is behind. */
+	reportPlayback(report: PlaybackReport) {
+		this.connection.send({ action: "playback", report });
 	}
 
 	/** Add or take back this person's reaction on a chat message. */

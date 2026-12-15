@@ -7,6 +7,7 @@ import type { ServerMessageSync } from "ott-common/models/messages";
 import { deserializeMap, deserializeSet } from "ott-common/serialize";
 import type { FullOTTStoreState } from "@/store";
 import { VOICE_RULE_DEFAULTS } from "ott-common/models/voice";
+import { roomClock } from "@/util/room-clock";
 
 export interface RoomState {
 	name: string;
@@ -22,7 +23,12 @@ export interface RoomState {
 	playbackSpeed: number;
 	hasOwner: boolean;
 	voteCounts?: Map<string, number>;
+	/** When, on this device's clock, the movie was at playbackPosition. */
 	playbackStartTime: Dayjs | undefined;
+	/** The same moment on the server's clock, if the server said. */
+	playbackAt: number | null;
+	/** How often somebody moved the movie, rather than it playing on. */
+	moves: number;
 	videoSegments?: {
 		startTime: number;
 		endTime: number;
@@ -36,6 +42,47 @@ export interface RoomState {
 	voiceEnabled: boolean;
 	voiceMaxTalkSeconds: number;
 	voiceSlowModeSeconds: number;
+}
+
+/** A position this far from where the movie would have got to by itself means somebody moved it. */
+const MOVED_FROM_SECONDS = 1;
+/** Without the server's time, how long the message took counts too. */
+const MOVED_FROM_SECONDS_UNTIMED = 4;
+
+/**
+ * Whether a message puts the movie somewhere else. Both times are the server's, so a message that
+ * took long to get here doesn't look like a move.
+ */
+export function wasMoved(
+	room: Pick<
+		RoomState,
+		| "playbackAt"
+		| "playbackPosition"
+		| "playbackSpeed"
+		| "playbackStartTime"
+		| "isPlaying"
+		| "currentSource"
+	>,
+	message: Pick<ServerMessageSync, "playbackPosition" | "at" | "currentSource">,
+): boolean {
+	if (message.playbackPosition === undefined) {
+		return false;
+	}
+	// A reconnect brings everything anew, the same movie too. Only another one starts over.
+	if (
+		message.currentSource !== undefined &&
+		message.currentSource?.id !== room.currentSource?.id
+	) {
+		return false;
+	}
+	const timed = message.at !== undefined && room.playbackAt !== null;
+	const since = timed
+		? (room.playbackAt ?? 0)
+		: (room.playbackStartTime?.valueOf() ?? Date.now());
+	const now = timed ? (message.at ?? 0) : Date.now();
+	const played = room.isPlaying ? ((now - since) / 1000) * room.playbackSpeed : 0;
+	const off = Math.abs(message.playbackPosition - (room.playbackPosition + played));
+	return off > (timed ? MOVED_FROM_SECONDS : MOVED_FROM_SECONDS_UNTIMED);
 }
 
 export const roomModule: Module<RoomState, FullOTTStoreState> = {
@@ -55,6 +102,8 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 		hasOwner: false,
 		voteCounts: undefined,
 		playbackStartTime: undefined,
+		playbackAt: null,
+		moves: 0,
 		grants: new Grants(),
 		prevQueue: null,
 		enableVoteSkip: false,
@@ -73,6 +122,10 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 	actions: {
 		sync(context, message: ServerMessageSync) {
 			const stateupdate: Partial<RoomState> = {};
+			// Before anything below changes what the room was like.
+			if (wasMoved(this.state.room, message)) {
+				stateupdate.moves = this.state.room.moves + 1;
+			}
 			if ("name" in message) {
 				stateupdate.name = message.name;
 			}
@@ -144,6 +197,13 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 			if ("currentSource" in message) {
 				this.commit("PLAYBACK_BUFFER_RESET");
 			}
+			if (message.playbackPosition !== undefined) {
+				stateupdate.playbackAt = message.at ?? null;
+				const startedAt = message.at === undefined ? null : roomClock.toLocal(message.at);
+				if (startedAt !== null) {
+					stateupdate.playbackStartTime = dayjs(startedAt);
+				}
+			}
 			if (message.voteCounts) {
 				stateupdate.voteCounts = deserializeMap(message.voteCounts);
 			}
@@ -154,6 +214,14 @@ export const roomModule: Module<RoomState, FullOTTStoreState> = {
 				stateupdate.votesToSkip = deserializeSet(message.votesToSkip);
 			}
 			context.commit("SYNC", stateupdate);
+		},
+		/** The clock got more exact, so what the last message said happened at another moment. */
+		retime(context) {
+			const { playbackAt } = context.state;
+			const startedAt = playbackAt === null ? null : roomClock.toLocal(playbackAt);
+			if (startedAt !== null) {
+				context.commit("SYNC", { playbackStartTime: dayjs(startedAt) });
+			}
 		},
 	},
 };

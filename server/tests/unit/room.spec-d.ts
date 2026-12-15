@@ -34,7 +34,8 @@ describe("room state types", () => {
 		type ExRoom = Pick<Partial<ConvertToJsonSafe<RoomStateSyncable>>, B>;
 		expectTypeOf<ExMsg>().toEqualTypeOf<ExRoom>();
 
-		expectTypeOf<Omit<ServerMessageSync, "action">>().toEqualTypeOf<
+		// "at" says when the position was true. It is about the message, not part of the room.
+		expectTypeOf<Omit<ServerMessageSync, "action" | "at">>().toEqualTypeOf<
 			Partial<ConvertToJsonSafe<RoomStateSyncable>>
 		>();
 	});

@@ -35,6 +35,20 @@ describe("pickAutoSource", () => {
 		expect(pickAutoSource(LADDER, 1_000_000, NO_LIMIT)).toBe(2);
 	});
 
+	it("gives a slow line the airplane size, even where the next one up looks like it fits", () => {
+		const movie = [
+			{ quality: 1080, bitrate: 9_000_000 },
+			{ quality: 720, bitrate: 4_500_000 },
+			{ quality: 480, bitrate: 1_360_000 },
+			{ quality: 360, bitrate: 740_000 },
+			{ quality: 240, bitrate: 300_000 },
+		];
+		for (const speed of [300_000, 600_000, 900_000, 1_400_000]) {
+			expect(movie[pickAutoSource(movie, speed, 1080)].quality).toBe(240);
+		}
+		expect(movie[pickAutoSource(movie, 2_000_000, 1080)].quality).toBe(480);
+	});
+
 	it("keeps a phone at 1080p however fast its connection", () => {
 		expect(pickAutoSource(LADDER, 500_000_000, 1080)).toBe(1);
 	});

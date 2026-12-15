@@ -15,6 +15,7 @@ import type {
 import type { QueueItem, QueueItemExtras, VideoId, VideoAdd } from "./video.js";
 import type { ChatMessageId, ChatReactionCount, Reaction } from "./reactions.js";
 import type { DeviceType } from "./device.js";
+import type { PlaybackReport } from "./playback.js";
 import type { VoiceChannelId, VoiceYouEvent } from "./voice.js";
 
 export type ServerMessage =
@@ -28,6 +29,7 @@ export type ServerMessage =
 	| ServerMessageAnnouncement
 	| ServerMessageUser
 	| ServerMessageYou
+	| ServerMessageClock
 	| ServerMessageVoice
 	| ServerMessageVoiceYou;
 
@@ -47,6 +49,11 @@ export interface ServerMessageSync extends ServerMessageBase {
 	queueMode?: QueueMode;
 	isPlaying?: boolean;
 	playbackPosition?: number;
+	/**
+	 * The server's time when playbackPosition was true, in milliseconds. A message takes time to
+	 * arrive, on some connections most of a second, and the movie has moved on by then.
+	 */
+	at?: number;
 	currentSource?: QueueItem | null;
 	queue?: QueueItem[];
 	prevQueue?: QueueItem[] | null;
@@ -133,6 +140,15 @@ export interface ServerMessageYou extends ServerMessageBase {
 	};
 }
 
+/** The answer to a client asking for the time, so it can tell how long messages take to arrive. */
+export interface ServerMessageClock extends ServerMessageBase {
+	action: "clock";
+	/** What the client sent, unchanged. */
+	sent: number;
+	/** The server's time, in milliseconds. */
+	server: number;
+}
+
 /**
  * Who is in each voice channel and who is talking, sent to the whole room whenever it changes.
  * Carries no audio: audio only ever goes to the members of a channel, as binary frames.
@@ -174,6 +190,8 @@ export type ClientMessage =
 	| ClientMessageKickMe
 	| ClientMessagePlayerStatus
 	| ClientMessageDevice
+	| ClientMessageClock
+	| ClientMessagePlayback
 	| ClientMessageAuthenticate
 	| ClientMessageNotify
 	| ClientMessageRoomRequest;
@@ -199,6 +217,18 @@ export interface ClientMessagePlayerStatus extends ClientMessageBase {
 export interface ClientMessageDevice extends ClientMessageBase {
 	action: "device";
 	device: DeviceType;
+}
+
+/** Ask for the server's time. */
+export interface ClientMessageClock extends ClientMessageBase {
+	action: "clock";
+	sent: number;
+}
+
+/** Tell the room how this player is doing. */
+export interface ClientMessagePlayback extends ClientMessageBase {
+	action: "playback";
+	report: PlaybackReport;
 }
 
 export interface ClientMessageAuthenticate extends ClientMessageBase {

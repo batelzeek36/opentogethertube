@@ -14,16 +14,26 @@ export interface QualitySource {
 export const SPEED_HEADROOM = 1.15;
 /** A phone's screen can't show more than this, so Auto stops here. A manual pick can go higher. */
 export const PHONE_MAX_QUALITY = 1080;
+/** The size for an airplane's Wi-Fi. Whoever picks it by hand is on a slow line, measured or not. */
+export const PLANE_MAX_QUALITY = 240;
 /** Used when the speed could not be measured: plays nearly anywhere and still looks good. */
 export const UNKNOWN_SPEED_MAX_QUALITY = 1080;
 /** A measurement is reused for this long, so a reload doesn't wait for a new one. */
 export const SPEED_CACHE_MS = 30 * 60 * 1000;
+/** A slow reading is soon out of date: people walk off planes and into hotels. */
+export const SLOW_SPEED_CACHE_MS = 3 * 60 * 1000;
+export const SLOW_BITS_PER_SECOND = 1_500_000;
 export const SPEED_PROBE_BYTES = 6_000_000;
+/** How long to measure, from the first byte on. */
 export const SPEED_PROBE_TIMEOUT_MS = 3000;
+/** How long that first byte may take. On a plane a round trip alone can be a second. */
+export const SPEED_PROBE_ANSWER_MS = 8000;
+/** Less than this in all that time is next to nothing, and that is an answer too. */
+const CRAWLING_BITS_PER_SECOND = 100_000;
 /** Past the file's header, where the bytes are as typical as any and nothing else fetches them. */
 const SPEED_PROBE_OFFSET = 32_000_000;
 /** Less than this says more about the connection starting up than about its speed. */
-const SPEED_PROBE_MIN_BYTES = 256 * 1024;
+const SPEED_PROBE_MIN_BYTES = 48 * 1024;
 
 const CHOICE_KEY = "ott-direct-quality";
 const SPEED_KEY = "ott-direct-speed";
@@ -62,6 +72,11 @@ export function pickAutoSource(
 ): number {
 	if (speedBitsPerSecond === null) {
 		return sourceForHeight(sources, Math.min(deviceMaxQuality, UNKNOWN_SPEED_MAX_QUALITY));
+	}
+	// A slow reading on a plane or in a hotel runs high as often as not, and the next size up is
+	// what stalls there. Such a line gets the airplane size.
+	if (speedBitsPerSecond < SLOW_BITS_PER_SECOND) {
+		return sourceForHeight(sources, Math.min(deviceMaxQuality, PLANE_MAX_QUALITY));
 	}
 	let best = -1;
 	sources.forEach((s, i) => {
@@ -155,6 +170,7 @@ interface ProbeOptions {
 	now?: () => number;
 	bytes?: number;
 	timeoutMs?: number;
+	answerMs?: number;
 }
 
 /**
@@ -169,10 +185,16 @@ export async function measureSpeed(
 		now = () => performance.now(),
 		bytes = SPEED_PROBE_BYTES,
 		timeoutMs = SPEED_PROBE_TIMEOUT_MS,
+		answerMs = SPEED_PROBE_ANSWER_MS,
 	}: ProbeOptions = {},
 ): Promise<number | null> {
 	const abort = new AbortController();
-	const timeout = setTimeout(() => abort.abort(), timeoutMs);
+	let timedOut = false;
+	const giveUp = () => {
+		timedOut = true;
+		abort.abort();
+	};
+	let timeout = setTimeout(giveUp, answerMs);
 	let received = 0;
 	let firstByteAt: number | null = null;
 	let lastByteAt = 0;
@@ -195,6 +217,8 @@ export async function measureSpeed(
 			if (firstByteAt === null) {
 				// This chunk's time is spent on the wait for the server, so its bytes don't count.
 				firstByteAt = at;
+				clearTimeout(timeout);
+				timeout = setTimeout(giveUp, timeoutMs);
 			} else {
 				received += value.length;
 				lastByteAt = at;
@@ -210,6 +234,9 @@ export async function measureSpeed(
 	} finally {
 		clearTimeout(timeout);
 		abort.abort();
+	}
+	if (abort.signal.aborted && timedOut && received < SPEED_PROBE_MIN_BYTES) {
+		return CRAWLING_BITS_PER_SECOND;
 	}
 	if (firstByteAt === null || received < SPEED_PROBE_MIN_BYTES || lastByteAt <= firstByteAt) {
 		return null;
@@ -255,8 +282,11 @@ export function loadRecentSpeed(now: number): number | null {
 	}
 	try {
 		const { speed, at } = JSON.parse(raw) as { speed?: unknown; at?: unknown };
-		const fresh = typeof at === "number" && now - at < SPEED_CACHE_MS && now >= at;
-		return fresh && typeof speed === "number" && speed > 0 ? speed : null;
+		if (typeof at !== "number" || typeof speed !== "number" || speed <= 0) {
+			return null;
+		}
+		const keep = speed < SLOW_BITS_PER_SECOND ? SLOW_SPEED_CACHE_MS : SPEED_CACHE_MS;
+		return now - at < keep && now >= at ? speed : null;
 	} catch {
 		return null;
 	}

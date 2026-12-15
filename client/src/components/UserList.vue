@@ -91,6 +91,13 @@
 						</TooltipTrigger>
 						<TooltipContent>{{ user.status }}</TooltipContent>
 					</Tooltip>
+					<span
+						v-if="playbackText(user)"
+						class="self-center text-xs text-muted-foreground"
+						data-cy="user-playback"
+					>
+						{{ playbackText(user) }}
+					</span>
 				</span>
 
 				<div v-if="user.id !== store.state.users.you.id" class="ml-auto">
@@ -171,11 +178,13 @@ import { useRoomApi } from "@/util/roomapi";
 import { canKickUser } from "ott-common/userutils";
 import { useGrants } from "./composables/grants";
 import DeviceIcon from "./DeviceIcon.vue";
+import { useI18n } from "vue-i18n";
 
 defineProps<{
 	users: RoomUserInfo[];
 }>();
 
+const { t } = useI18n();
 const store = useStore();
 const roomapi = useRoomApi(useConnection());
 const granted = useGrants();
@@ -188,6 +197,20 @@ const setUsernameFailureText = ref("");
 const roleActions = [Role.Administrator, Role.Moderator, Role.TrustedUser, Role.RegisteredUser];
 /** A guest has no account to hold anything else, so the server takes only these two for them. */
 const guestRoleActions = [Role.Moderator, Role.UnregisteredUser];
+
+/** Worth knowing about someone's movie: that it lags, or that it doesn't need the internet. */
+function playbackText({ playback }: RoomUserInfo): string {
+	if (!playback) {
+		return "";
+	}
+	if (playback.behind > 0) {
+		return t("room.person.behind", { seconds: playback.behind });
+	}
+	if (playback.saving !== null) {
+		return t("room.person.saving", { percent: playback.saving });
+	}
+	return playback.onDevice ? t("room.person.device") : "";
+}
 
 function openEditName() {
 	if (!inputUsername.value) {

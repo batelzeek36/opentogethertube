@@ -4,6 +4,7 @@ import type { Grants } from "../permissions.js";
 import type { Category } from "sponsorblock-api";
 import type { ChatMessageId } from "./reactions.js";
 import type { DeviceType } from "./device.js";
+import type { PlaybackReport } from "./playback.js";
 
 export enum Visibility {
 	Public = "public",
@@ -54,6 +55,7 @@ export type ClientInfo = {
 	user_id?: number;
 	status?: PlayerStatus;
 	device?: DeviceType;
+	playback?: PlaybackReport;
 };
 
 /**
@@ -93,6 +95,8 @@ export type RoomUserInfo = {
 	role: Role;
 	/** Unset when unknown, as for anyone on a tab older than this field. */
 	device?: DeviceType;
+	/** Unset until this person's player has said something, and on tabs older than this field. */
+	playback?: PlaybackReport;
 };
 
 export enum Role {

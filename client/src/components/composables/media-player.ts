@@ -102,6 +102,24 @@ export interface MediaPlayerWithSyncRate extends MediaPlayer {
 	canAdjustRate(): boolean;
 	/** Seeking isn't keeping this player with the room, so it should ask less of itself if it can. */
 	noteSyncTrouble(): void;
+	/** The movie comes from a file on the device, so jumps land at once and cost nothing. */
+	isOnDevice(): boolean;
+	/** Standing still, though nothing here asked for that. */
+	isStopped(): boolean;
+	/** There is a movie in the player. There isn't while it waits for the viewer to choose a file. */
+	hasMovie(): boolean;
+	/** Knows its movie and isn't in the middle of a jump. It may not have begun to play yet. */
+	hasLanded(): boolean;
+	/** How long the last jump took to land, in seconds, or null before the first. */
+	landingSeconds(): number | null;
+	/** What the player is doing, for the state log. */
+	describe(): Record<string, string | number | boolean | null>;
+	/** The connection is too slow to load the movie much faster than it plays. */
+	isOnSlowLine(): boolean;
+	/** Seconds of the movie that are loaded from the given spot on, 0 if that spot isn't loaded. */
+	loadedFrom(position: number): number;
+	/** Stand still while the movie loads, without the room taking that for a pause. */
+	setHold(hold: boolean): void;
 }
 
 export interface MediaPlayerWithQuality extends MediaPlayer {
@@ -169,6 +187,11 @@ export class MediaPlayerV2 {
 			return 0;
 		}
 		return this.player.value.getPosition();
+	}
+	/** Where a player that can tell right away is, or 0. */
+	getPositionNow(): number {
+		const position = this.getPosition();
+		return typeof position === "number" ? position : 0;
 	}
 	setPosition(position: number): void {
 		if (!this.checkForPlayer(this.player.value)) {
