@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
 	catchUpRate,
+	FILL_IDLE_MS,
 	FILL_SECONDS,
 	JUMP_AGAIN_MS,
 	JUMP_FROM_SECONDS,
@@ -74,6 +75,50 @@ describe("PatientSync", () => {
 		expect(sync.step(input({ drift: 0, ahead: 5, now: 1000 })).hold).toBe(true);
 		expect(sync.step(input({ drift: 5, ahead: 5, now: 6000 })).hold).toBe(true);
 		expect(sync.step(input({ drift: 6, ahead: 5, now: 7500 })).hold).toBe(false);
+	});
+
+	it("starts with nothing loaded when a paused player loads nothing, instead of waiting for ever", () => {
+		sync.step(input({ drift: 300, moved: true, roomIsLoaded: false }));
+		expect(sync.step(input({ drift: -4, ahead: 0, now: 1000 })).hold).toBe(true);
+		expect(sync.step(input({ drift: -1, ahead: 0, now: FILL_IDLE_MS - 1000 })).hold).toBe(true);
+		const go = sync.step(input({ drift: 0, ahead: 0, now: FILL_IDLE_MS + 500 }));
+		expect(go).toMatchObject({ hold: false, seek: false });
+	});
+
+	it("doesn't jump and wait again and again while a paused player loads nothing", () => {
+		// Such a browser loads only while the movie plays, here a little faster than it plays.
+		const fresh = new PatientSync();
+		let room = 900;
+		let position = 0;
+		let ahead = 0;
+		let held = 0;
+		let jumps = 0;
+		let lastPlayed = 0;
+		const end = 300_000;
+		const tick = TICK_MS / 1000;
+		for (let now = 0; now < end; now += TICK_MS) {
+			const step = fresh.step(
+				input({ drift: room - position, ahead, roomIsLoaded: false, now }),
+			);
+			if (step.seek) {
+				jumps++;
+				position = room + step.lead;
+				ahead = 0;
+			}
+			if (step.hold) {
+				held += TICK_MS;
+			} else {
+				const played = Math.min(ahead, tick * step.rate);
+				position += played;
+				ahead += tick * 1.5 - played;
+				lastPlayed = now;
+			}
+			room += tick;
+		}
+		expect(jumps).toBeLessThanOrEqual(2);
+		expect(held).toBeLessThan(30_000);
+		expect(lastPlayed).toBe(end - TICK_MS);
+		expect(Math.abs(room - position)).toBeLessThan(2);
 	});
 
 	it("fills again when it ran dry, where it is", () => {

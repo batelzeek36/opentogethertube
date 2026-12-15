@@ -14,9 +14,11 @@ export const JUMP_FROM_SECONDS = 20;
 export const MOVED_FROM_SECONDS = 1;
 /** How much of the movie has to be there before it starts. */
 export const FILL_SECONDS = 15;
-/** Loading can stop short of that. This much is enough if nothing more has come for a while. */
-const FILL_LEAST_SECONDS = 3;
-const FILL_IDLE_MS = 6000;
+/**
+ * Loading can stop short of that, and some browsers load nothing at all into a paused player. When
+ * nothing more has come for this long, it starts with whatever is there and loads as it plays.
+ */
+export const FILL_IDLE_MS = 6000;
 /** However little there is, waiting longer than this helps nobody. */
 const FILL_MAX_MS = 60_000;
 /** Below this there is nothing left to play. */
@@ -168,9 +170,7 @@ export class PatientSync {
 			filling.mostAt = now;
 		}
 		const waited = now - filling.since;
-		const enough =
-			ahead >= FILL_SECONDS ||
-			(ahead >= FILL_LEAST_SECONDS && now - filling.mostAt > FILL_IDLE_MS);
+		const enough = ahead >= FILL_SECONDS || now - filling.mostAt > FILL_IDLE_MS;
 		// The room hasn't got here yet: no reason to start, and more gets loaded meanwhile.
 		const early = drift < -IN_STEP_UNTIL_SECONDS;
 		if ((enough && !early) || waited > FILL_MAX_MS) {
