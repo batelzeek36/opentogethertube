@@ -121,6 +121,33 @@ describe("PatientSync", () => {
 		expect(Math.abs(room - position)).toBeLessThan(2);
 	});
 
+	it("leaves the waiting to a browser that never shows what it loaded", () => {
+		const fresh = new PatientSync();
+		let room = 900;
+		let position = 0;
+		let held = 0;
+		let jumps = 0;
+		const tick = TICK_MS / 1000;
+		for (let now = 0; now < 300_000; now += TICK_MS) {
+			const step = fresh.step(
+				input({ drift: room - position, ahead: 0, roomIsLoaded: false, now }),
+			);
+			if (step.seek) {
+				jumps++;
+				position = room + step.lead;
+			}
+			if (step.hold) {
+				held += TICK_MS;
+			} else {
+				position += tick * step.rate;
+			}
+			room += tick;
+		}
+		expect(jumps).toBe(1);
+		expect(held).toBeLessThan(20_000);
+		expect(Math.abs(room - position)).toBeLessThan(1);
+	});
+
 	it("fills again when it ran dry, where it is", () => {
 		const dry = sync.step(input({ drift: 2, ahead: 0.1, now: 1000 }));
 		expect(dry).toMatchObject({ hold: true, seek: false, state: "filling" });

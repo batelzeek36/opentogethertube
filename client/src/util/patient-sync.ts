@@ -75,6 +75,11 @@ export function catchUpRate(behind: number): number {
 export class PatientSync {
 	private filling: { since: number; most: number; mostAt: number } | null = null;
 	private started = false;
+	/**
+	 * This browser has shown what it loaded. Some never do, and to them a playing movie always looks
+	 * dry: there the browser is left to wait for its own movie.
+	 */
+	private showsLoaded = false;
 	private lastJumpAt = Number.NEGATIVE_INFINITY;
 	private correcting = false;
 	private spare = false;
@@ -155,10 +160,13 @@ export class PatientSync {
 
 	/** Whether to go on waiting for the movie to load, or to start waiting because it ran out. */
 	private keepFilling({ drift, ahead, now }: PatientInput): boolean {
+		if (ahead > DRY_SECONDS) {
+			this.showsLoaded = true;
+		}
 		if (!this.filling) {
 			const firstStart = !this.started && ahead < FILL_SECONDS;
 			this.started = true;
-			if (!firstStart && ahead > DRY_SECONDS) {
+			if (!firstStart && (ahead > DRY_SECONDS || !this.showsLoaded)) {
 				return false;
 			}
 			this.filling = { since: now, most: ahead, mostAt: now };
